@@ -24,6 +24,10 @@ f "${video[@]}" "${sound[@]}" -c:v svq1 -c:a pcm_s16be svq1-pcm.mov
 f "${video[@]}" "${sound[@]}" -c:v cinepak -t 1 -c:a tta cinepak-tta.mkv
 f "${video[@]}" "${sound[@]}" -s 1280x720 -r 25 -c:v dnxhd -profile:v dnxhr_lb -pix_fmt yuv422p -t 1 -c:a pcm_s24le dnxhr-pcm.mov
 f "${video[@]}" "${sound[@]}" -s 720x576 -r 25 -pix_fmt yuv420p -c:v dvvideo -t 1 -ar 48000 -ac 2 -c:a pcm_s16le dv-pcm.avi
+# Colour bars as HDR10, white at 203 nits.
+f -f lavfi -i smptehdbars=size=640x360:rate=24:duration=2 -vf "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709,zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt2020:t=smpte2084:m=bt2020nc:r=tv:npl=203,format=yuv420p10le" \
+  -c:v libx265 -x265-params "log-level=error:hdr10=1:colorprim=bt2020:transfer=smpte2084:colormatrix=bt2020nc:master-display=G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1):max-cll=1000,400" \
+  -color_primaries bt2020 -color_trc smpte2084 -colorspace bt2020nc hdr10.mkv
 f "${video[@]}" "${sound[@]}" -c:v libx264 -pix_fmt yuv420p -c:a aac -hls_time 1 -hls_playlist_type vod stream.m3u8
 f "${video[@]}" -frames:v 1 cover.png
 f "${sound[@]}" -i cover.png -map 0:a -map 1:v -c:a libmp3lame -c:v copy -id3v2_version 3 -disposition:v attached_pic song-cover.mp3

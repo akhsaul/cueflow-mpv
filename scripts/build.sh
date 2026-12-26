@@ -118,7 +118,7 @@ build_pipewire() {
   local from=$SRC/pipewire include=$PREFIX/include/pipewire-0.3 version major minor micro
   version=$(setting_of pipewire tag); IFS=. read -r major minor micro <<<"$version"
   rm -rf "$include" "$PREFIX/include/spa-0.2"; mkdir -p "$include/pipewire" "$PREFIX/include/spa-0.2"
-  cp "$from"/src/pipewire/*.h "$include/pipewire/"; cp -r "$from/spa/include/spa" "$PREFIX/include/spa-0.2/"
+  cp -r "$from"/src/pipewire/{*.h,extensions} "$include/pipewire/"; cp -r "$from/spa/include/spa" "$PREFIX/include/spa-0.2/"
   sed "s/@PIPEWIRE_VERSION_MAJOR@/$major/g; s/@PIPEWIRE_VERSION_MINOR@/$minor/g; s/@PIPEWIRE_VERSION_MICRO@/$micro/g; s/@PIPEWIRE_API_VERSION@/\"0.3\"/g" \
     "$from/src/pipewire/version.h.in" > "$include/pipewire/version.h"
   gcc $CFLAGS -Wall -Werror -c "$ROOT/extra/pipewire-on-demand.c" -o "$BUILD/pipewire-on-demand.o"
@@ -150,8 +150,28 @@ build_openssl() {
     "$version" > "$PREFIX/lib/pkgconfig/openssl.pc"
 }
 
+# Turns Vulkan's shaders into what a graphics card reads.
+build_glslang() {
+  rm -rf "${BUILD:?}/glslang"
+  cmake -S "$SRC/glslang" -B "$BUILD/glslang" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PREFIX" -DCMAKE_INSTALL_LIBDIR=lib \
+    -DBUILD_SHARED_LIBS=OFF -DBUILD_EXTERNAL=OFF -DGLSLANG_TESTS=OFF -DGLSLANG_ENABLE_INSTALL=ON -DENABLE_GLSLANG_BINARIES=OFF -DENABLE_HLSL=OFF -DENABLE_OPT=OFF
+  cmake --build "$BUILD/glslang" -j "$JOBS"
+  cmake --install "$BUILD/glslang" >/dev/null
+}
+
+# The header files that libplacebo brings, and our own small part that opens the Vulkan of the user's computer.
+build_vulkan() {
+  local headers=$SRC/libplacebo/3rdparty/Vulkan-Headers/include patch
+  patch=$(awk '$2 == "VK_HEADER_VERSION" { print $3 }' "$headers/vulkan/vulkan_core.h")
+  rm -rf "$PREFIX"/include/{vulkan,vk_video}; cp -r "$headers"/{vulkan,vk_video} "$PREFIX/include/"
+  gcc $CFLAGS -Wall -Werror -c "$ROOT/extra/vulkan-on-demand.c" -o "$BUILD/vulkan-on-demand.o"
+  rm -f "$PREFIX/lib/libvulkan-on-demand.a"; ar rcs "$PREFIX/lib/libvulkan-on-demand.a" "$BUILD/vulkan-on-demand.o"
+  printf 'Name: vulkan\nDescription: Vulkan, opened when it is used\nVersion: 1.4.%s\nCflags: -I%s/include\nLibs: -L%s/lib -lvulkan-on-demand%s\n' \
+    "$patch" "$PREFIX" "$PREFIX" "$([ $PLATFORM = windows ] || echo ' -ldl')" > "$PREFIX/lib/pkgconfig/vulkan.pc"
+}
+
 build_libplacebo() {
-  meson_lib libplacebo -Dauto_features=disabled -Dopengl=enabled -D{demos,tests}=false
+  meson_lib libplacebo -Dauto_features=disabled -D{opengl,vulkan,vk-proc-addr,glslang}=enabled -Dprefer_static=true -D{demos,tests}=false
   # A part of it is C++, which its .pc file does not say.
   sed -i '/^Libs:/ s/$/ -lstdc++/' "$PREFIX/lib/pkgconfig/libplacebo.pc"
 }
@@ -210,6 +230,8 @@ once fribidi meson_lib fribidi -D{docs,bin,tests}=false
 once harfbuzz meson_lib harfbuzz -Dauto_features=disabled -Dfreetype=enabled
 # CueFlow draws subtitles itself; mpv cannot be built without libass, so it comes without fonts.
 once libass meson_lib libass "${NO_FONTS[@]}"
+once glslang build_glslang
+once vulkan build_vulkan
 once libplacebo build_libplacebo
 # Discs. Copy protection is left to libdvdcss and libaacs, which these two look for on the user's computer.
 once libudfread meson_archive libudfread

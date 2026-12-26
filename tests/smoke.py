@@ -1,6 +1,6 @@
 """Plays every sample with the built libmpv the way CueFlow does, and runs the programs with CueFlow's commands.
 
-    python tests/smoke.py out/linux-x64 samples [part…]
+    python tests/smoke.py out/linux-x64 samples [part]
 """
 import ctypes, functools, http.server, json, locale, pathlib, subprocess, sys, threading, time
 
@@ -190,6 +190,29 @@ def pipewire():
     player.close()
 
 
+def yellow(player):
+    """The yellow bar of hdr10.mkv as the last picture shows it: (red, green, blue), 191 191 0 in the original."""
+    at = (H // 6 * W + W * 190 // 640) * 4
+    blue, green, red = player.pixels.raw[at : at + 3]
+    return red, green, blue
+
+
+def hdr():
+    """The colours of HDR on an ordinary screen, through each way this computer has. Without any, it must still play."""
+    for api in (() if WINDOWS else ("egl",)) + ("vulkan",):
+        player = Player(hwdec="no", **{"gpu-sw": "yes"})
+        added = player.command("vf", "add", f"@cueflow-hdr:gpu=api={api}:w=640:h=360") == 0
+        ended, _, frames, errors = player.play(samples / "hdr10.mkv")
+        r, g, b = yellow(player)
+        right = r > 150 and g > 160 and b < 60
+        needed = api in sys.argv[4:]
+        if added or needed:
+            check(f"HDR colours through {api}", added and ended and frames > 5 and right, f"{r} {g} {b} {errors or ''}")
+        else:
+            check(f"HDR plays without {api}", ended and frames > 5, f"{r} {g} {b} {errors or ''}")
+        player.close()
+
+
 def sound_filters():
     """SoundChain and SilenceFilter."""
     player = Player()
@@ -276,8 +299,8 @@ def programs():
         target.unlink(missing_ok=True)
 
 
-parts = [playback, hardware, discs, sound_drivers, sound_filters, picture_filters, streams, programs]
-for part in [globals()[name] for name in sys.argv[3:]] or parts:
+parts = [playback, hardware, hdr, discs, sound_drivers, sound_filters, picture_filters, streams, programs]
+for part in [globals()[name] for name in sys.argv[3:4]] or parts:
     part()
 print(f"\n{len(failures)} failed" + "".join(f"\n  {f}" for f in failures))
 sys.exit(1 if failures else 0)

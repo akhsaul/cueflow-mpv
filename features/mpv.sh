@@ -1,10 +1,12 @@
 # What CueFlow needs from mpv. auto_features=disabled turns every optional part off; only these come back.
-# Gone with it: the mpv program, Lua and JavaScript, on-screen controls, Vulkan, Wayland, writing screenshots, …
+# Gone with it: the mpv program, Lua and JavaScript, on-screen controls, Wayland, writing screenshots, …
 MPV_FEATURES=(
   -Dauto_features=disabled -Dcplayer=false -Dlibmpv=true -Dgpl=true -Dbuild-date=false -Dlua=disabled
   -Dvector=enabled -Dzlib=enabled -Diconv=enabled
   -Dplain-gl=enabled -Dcuda-hwaccel=enabled -Dcuda-interop=enabled
   -D{dvdnav,dvda,libbluray}=enabled
+  # HDR pictures become right for an ordinary screen in the filter "gpu". On Windows that one needs Vulkan.
+  -Dvulkan=enabled
 )
 case $PLATFORM in
   # The picture goes through Compose or an X11 window. No VDPAU: only NVIDIA's own driver still has it (Mesa dropped it

@@ -53,11 +53,12 @@ Untuk mencoba tanpa memasang: `CUEFLOW_MPV_PATH=/path/ke/libmpv.so.2 CueFlow`.
 
 Kalau CueFlow memakai filter baru, tambahkan di sini juga. Tanpa itu CueFlow gagal memakainya walaupun berjalan baik dengan mpv dari distro.
 
-Yang sengaja tidak ada: program `mpv`, Lua/JavaScript, tombol di layar, Vulkan, Wayland, VDPAU, menyimpan tangkapan layar, JACK langsung, serta huruf untuk subtitle di libass karena CueFlow menggambar subtitle sendiri.
+Yang sengaja tidak ada: program `mpv`, Lua/JavaScript, tombol di layar, Wayland, VDPAU, menyimpan tangkapan layar, JACK langsung, serta huruf untuk subtitle di libass karena CueFlow menggambar subtitle sendiri.
 
 Beberapa fitur bergantung pada komputer pengguna:
 
 - **PipeWire** dibuka saat dipakai. Tanpa PipeWire, suara lewat PulseAudio atau ALSA.
+- **Vulkan** juga dibuka saat dipakai. CueFlow memakainya untuk mengubah warna video HDR agar benar di monitor biasa; di Linux bisa juga lewat OpenGL.
 - **DVD dan Blu-ray** yang diproteksi butuh `libdvdcss` atau `libaacs` di komputer pengguna. Paket ini tidak menyertakannya.
 - **AMF** (Windows) butuh kartu grafis dan driver AMD. **VA-API di Windows** butuh driver `vaon12` dari Microsoft, yang tidak ada di Windows biasa.
 

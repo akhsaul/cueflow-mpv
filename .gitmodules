@@ -40,6 +40,12 @@
 	tag = 0.17.5
 	shallow = true
 	ignore = dirty
+[submodule "sources/glslang"]
+	path = sources/glslang
+	url = https://github.com/KhronosGroup/glslang
+	tag = 16.7.0
+	shallow = true
+	ignore = dirty
 [submodule "sources/libplacebo"]
 	path = sources/libplacebo
 	url = https://github.com/haasn/libplacebo

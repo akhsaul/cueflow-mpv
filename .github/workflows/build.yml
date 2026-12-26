@@ -144,9 +144,11 @@ jobs:
       - run: python tests/smoke.py out/${{ matrix.target }} samples
         env:
           PYTHONIOENCODING: utf-8
-      # The computer above had no PipeWire. Now with it, playing to an output that nobody hears.
+      # The computer above had no graphics driver and no PipeWire. Now with one that calculates on the processor, and with PipeWire, playing to an output that nobody hears.
       - if: runner.os == 'Linux'
         run: |
+          sudo apt-get install -qy --no-install-recommends libegl-mesa0 libgl1-mesa-dri libvulkan1 mesa-vulkan-drivers
+          python tests/smoke.py out/${{ matrix.target }} samples hdr egl vulkan
           sudo apt-get install -qy --no-install-recommends pipewire pipewire-bin wireplumber dbus
           dbus-run-session -- bash tests/with-pipewire.sh python tests/smoke.py out/${{ matrix.target }} samples pipewire
 
