@@ -59,6 +59,7 @@ Beberapa fitur bergantung pada komputer pengguna:
 
 - **PipeWire** dibuka saat dipakai. Tanpa PipeWire, suara lewat PulseAudio atau ALSA.
 - **Vulkan** juga dibuka saat dipakai. CueFlow memakainya untuk mengubah warna video HDR agar benar di monitor biasa; di Linux bisa juga lewat OpenGL.
+- **Video 4K dikecilkan di kartu grafis sebelum disalin** kalau layarnya lebih kecil (`--hwdec-copy-max-width` dan `--hwdec-copy-max-height`, tambahan kita, hanya untuk VAAPI di Intel dan AMD). Tanpa itu, menyalin gambar 4K lebih lambat daripada filmnya di laptop sederhana.
 - **DVD dan Blu-ray** yang diproteksi butuh `libdvdcss` atau `libaacs` di komputer pengguna. Paket ini tidak menyertakannya.
 - **AMF** (Windows) butuh kartu grafis dan driver AMD. **VA-API di Windows** butuh driver `vaon12` dari Microsoft, yang tidak ada di Windows biasa.
 
