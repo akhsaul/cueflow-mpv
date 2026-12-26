@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Makes short files in the formats CueFlow opens. Needs a complete ffmpeg, not the small one from this repository.
+#   tests/make-samples.sh [folder] [ffmpeg]
+set -euo pipefail
+DIR=${1:-samples} FFMPEG=${2:-ffmpeg}
+mkdir -p "$DIR"; cd "$DIR"
+printf '1\n00:00:00,200 --> 00:00:01,500\nHalo CueFlow\n' > sub.srt
+video=(-f lavfi -i testsrc2=size=320x180:rate=24:duration=2) sound=(-f lavfi -i "sine=440:duration=2:sample_rate=44100")
+f() { "$FFMPEG" -nostdin -v error -y "$@"; }
+f "${video[@]}" "${sound[@]}" -i sub.srt -c:v libx264 -pix_fmt yuv420p -c:a aac -c:s srt h264-aac-srt.mkv
+f "${video[@]}" "${sound[@]}" -c:v libx264 -pix_fmt yuv420p -c:a aac h264-aac.mp4
+f "${video[@]}" "${sound[@]}" -i sub.srt -c:v libx265 -x265-params log-level=error -pix_fmt yuv420p10le -c:a ac3 -c:s ass hevc10-ac3-ass.mkv
+f "${video[@]}" "${sound[@]}" -c:v libvpx-vp9 -deadline realtime -cpu-used 8 -c:a libopus vp9-opus.webm
+f "${video[@]}" "${sound[@]}" -c:v libvpx -deadline realtime -cpu-used 8 -c:a libvorbis vp8-vorbis.webm
+f "${video[@]}" -c:v libaom-av1 -cpu-used 8 -row-mt 1 -t 1 av1.mp4
+f "${video[@]}" "${sound[@]}" -c:v mpeg4 -c:a libmp3lame mpeg4-mp3.avi
+f "${video[@]}" "${sound[@]}" -c:v wmv2 -c:a wmav2 wmv2-wma2.wmv
+f "${video[@]}" "${sound[@]}" -c:v flv -c:a libmp3lame flv-mp3.flv
+f "${video[@]}" "${sound[@]}" -c:v mpeg2video -flags +ilme+ildct -c:a mp2 mpeg2-mp2.ts
+f "${video[@]}" "${sound[@]}" -c:v libx264 -pix_fmt yuv420p -c:a aac -hls_time 1 -hls_playlist_type vod stream.m3u8
+f "${video[@]}" -frames:v 1 cover.png
+f "${sound[@]}" -i cover.png -map 0:a -map 1:v -c:a libmp3lame -c:v copy -id3v2_version 3 -disposition:v attached_pic song-cover.mp3
+for x in flac:flac wav:pcm_s24le ogg:libvorbis opus:libopus m4a:aac aac:aac wma:wmav2; do f "${sound[@]}" -c:a "${x#*:}" "song.${x%%:*}"; done
+f "${sound[@]}" -c:a alac alac.m4a
+ls

@@ -1,0 +1,62 @@
+# cueflow-mpv
+
+Skrip untuk membangun **mpv dan FFmpeg khusus CueFlow** lewat GitHub Actions, untuk Linux dan Windows (x86_64).
+
+Semua fitur mpv dan FFmpeg dimatikan lebih dulu, lalu hanya yang dipakai CueFlow yang dinyalakan. Kode sumber keduanya tidak diubah.
+
+## Hasil
+
+| Berkas | Isi |
+|---|---|
+| `libmpv.so.2` / `libmpv-2.dll` | Pemutar, dengan FFmpeg dan pustaka lainnya sudah menyatu di dalamnya |
+| `ffmpeg`, `ffprobe` (`.exe`) | Program kecil untuk memindai library, mengambil sampul, subtitle, dan suara |
+| `licenses/`, `BUILD-INFO.txt`, `SHA256SUMS` | Lisensi, versi dan commit setiap sumber, serta checksum |
+
+## Memakai GitHub Actions
+
+1. Buat repo kosong di GitHub, lalu unggah isi folder ini ke cabang `main`.
+2. Build berjalan sendiri setiap kali ada perubahan. Bisa juga lewat tab **Actions → build → Run workflow**.
+3. Unduh hasilnya dari bagian **Artifacts**: `linux-x64` dan `windows-x64`.
+4. Untuk menerbitkan rilis beserta arsip kode sumbernya, unggah tag, misalnya `git tag v1 && git push origin v1`.
+
+Alurnya: bangun Linux dan Windows → putar contoh video dan lagu di komputer bersih → terbitkan (hanya untuk tag).
+
+## Memasang ke CueFlow
+
+| Dari | Ke |
+|---|---|
+| `linux-x64/libmpv.so.2` | `cueflow-engine-mpv/src/jvmMain/resources/native/linux-x64/` |
+| `windows-x64/libmpv-2.dll` | `cueflow-engine-mpv/src/jvmMain/resources/native/windows-x64/` |
+| `linux-x64/ffmpeg`, `ffprobe` | `cueflow-app-desktop/resources/linux/bin/` |
+| `windows-x64/ffmpeg.exe`, `ffprobe.exe` | `cueflow-app-desktop/resources/windows/bin/` |
+
+Untuk mencoba tanpa memasang: `CUEFLOW_MPV_PATH=/path/ke/libmpv.so.2 CueFlow`.
+
+## Mengubah isinya
+
+| Ingin | Ubah |
+|---|---|
+| Menambah format, filter, atau protokol | `features/ffmpeg.sh` |
+| Menambah fitur mpv | `features/mpv.sh` |
+| Menaikkan versi | `versions.sh` (tag **dan** commit) |
+
+Kalau CueFlow memakai filter atau format baru, tambahkan di sini juga. Tanpa itu CueFlow gagal memakainya walaupun berjalan baik dengan mpv dari distro.
+
+Yang sengaja tidak ada: program `mpv`, Lua/JavaScript, tombol di layar, DVD/Blu-ray, Vulkan, Wayland, tangkapan layar, PipeWire dan JACK langsung (PipeWire tetap bekerja lewat PulseAudio), serta huruf untuk subtitle di libass karena CueFlow menggambar subtitle sendiri.
+
+## Membangun di komputer sendiri (Linux)
+
+```bash
+scripts/build-in-podman.sh                 # 2 prosesor, 4 GB RAM, prioritas terendah
+tests/make-samples.sh samples              # butuh ffmpeg lengkap
+python3 tests/smoke.py out/linux-x64 samples
+```
+
+## Kebutuhan di komputer pengguna
+
+- **Linux:** glibc 2.35 ke atas (Ubuntu 22.04, Debian 12, Fedora 36, atau lebih baru), serta pustaka yang umum ada di desktop: ALSA, PulseAudio, VA-API (`libva`), X11, dan EGL. `scripts/check-libraries.sh` menghentikan build kalau ada pustaka lain yang ikut dibutuhkan.
+- **Windows:** hanya DLL bawaan Windows.
+
+## Lisensi
+
+Skrip dan hasil build berlisensi GPL versi 3 (lihat `LICENSE`), sama seperti CueFlow. Saat membagikan hasilnya, sertakan folder `licenses/` dan sediakan kode sumbernya. Arsip `…-sources.tar.xz` di setiap rilis dibuat untuk itu.

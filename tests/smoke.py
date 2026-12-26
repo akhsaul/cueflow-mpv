@@ -1,0 +1,236 @@
+"""Plays every sample with the built libmpv the way CueFlow does, and runs the programs with CueFlow's commands.
+
+    python tests/smoke.py out/linux-x64 samples
+"""
+import ctypes, functools, http.server, json, locale, pathlib, subprocess, sys, threading, time
+
+out, samples = (pathlib.Path(a).resolve() for a in sys.argv[1:3])
+WINDOWS = sys.platform == "win32"
+EXE = ".exe" if WINDOWS else ""
+NOT_MEDIA = {".srt", ".png", ".m3u8"}
+failures = []
+
+
+def check(name, ok, detail=""):
+    print(("ok    " if ok else "FAIL  ") + name + (f"  ({detail})" if detail else ""), flush=True)
+    if not ok:
+        failures.append(name)
+
+
+def signature(lib, name, result, *args):
+    f = getattr(lib, name)
+    f.restype, f.argtypes = result, args
+
+
+class Event(ctypes.Structure):
+    _fields_ = [("id", ctypes.c_int), ("error", ctypes.c_int), ("userdata", ctypes.c_uint64), ("data", ctypes.c_void_p)]
+
+
+class EndFile(ctypes.Structure):
+    _fields_ = [("reason", ctypes.c_int), ("error", ctypes.c_int)]
+
+
+class LogMessage(ctypes.Structure):
+    _fields_ = [("prefix", ctypes.c_char_p), ("level", ctypes.c_char_p), ("text", ctypes.c_char_p)]
+
+
+class RenderParam(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_int), ("data", ctypes.c_void_p)]
+
+
+P, S, I = ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int
+mpv = ctypes.CDLL(str(out / ("libmpv-2.dll" if WINDOWS else "libmpv.so.2")))
+locale.setlocale(locale.LC_NUMERIC, "C")
+signature(mpv, "mpv_create", P)
+signature(mpv, "mpv_set_option_string", I, P, S, S)
+signature(mpv, "mpv_set_property_string", I, P, S, S)
+signature(mpv, "mpv_get_property_string", P, P, S)
+signature(mpv, "mpv_free", None, P)
+signature(mpv, "mpv_initialize", I, P)
+signature(mpv, "mpv_command", I, P, ctypes.POINTER(S))
+signature(mpv, "mpv_wait_event", ctypes.POINTER(Event), P, ctypes.c_double)
+signature(mpv, "mpv_request_log_messages", I, P, S)
+signature(mpv, "mpv_terminate_destroy", None, P)
+signature(mpv, "mpv_render_context_create", I, ctypes.POINTER(P), P, ctypes.POINTER(RenderParam))
+signature(mpv, "mpv_render_context_update", ctypes.c_uint64, P)
+signature(mpv, "mpv_render_context_render", I, P, ctypes.POINTER(RenderParam))
+signature(mpv, "mpv_render_context_free", None, P)
+END_FILE, FILE_LOADED, LOG_MESSAGE = 7, 8, 2
+EOF, UPDATE_FRAME = 0, 1
+API_TYPE, SW_SIZE, SW_FORMAT, SW_STRIDE, SW_POINTER = 1, 17, 18, 19, 20
+W, H = 320, 180
+
+
+def params(*pairs):
+    return (RenderParam * (len(pairs) + 1))(*[RenderParam(t, ctypes.cast(d, P)) for t, d in pairs], RenderParam(0, None))
+
+
+class Player:
+    def __init__(self, **options):
+        self.h = mpv.mpv_create()
+        self.errors = []
+        # The options CueFlow sets, see MpvPlayerEngine.
+        base = {
+            "vo": "libmpv", "hwdec": "auto-copy", "ao": "null", "keep-open-pause": "no", "audio-display": "no", "sws-fast": "yes",
+            "sws-scaler": "fast-bilinear", "vd-lavc-fast": "yes", "input-vo-keyboard": "no", "idle": "yes", "osc": "no",
+            "input-default-bindings": "no", "sub-visibility": "no", "terminal": "no", "audio-pitch-correction": "yes",
+            "audio-stream-silence": "yes", "audio-wait-open": "0.5", "network-timeout": "5", "replaygain": "no", "demuxer-readahead-secs": "10",
+        }
+        for k, v in {**base, **options}.items():
+            rc = mpv.mpv_set_option_string(self.h, k.encode(), v.encode())
+            if rc < 0:
+                check(f"option {k}={v}", False, str(rc))
+        mpv.mpv_request_log_messages(self.h, b"error")
+        assert mpv.mpv_initialize(self.h) == 0
+        self.render = P()
+        assert mpv.mpv_render_context_create(ctypes.byref(self.render), self.h, params((API_TYPE, ctypes.create_string_buffer(b"sw")))) == 0
+        self.pixels = ctypes.create_string_buffer(W * H * 4)
+
+    def get(self, name):
+        p = mpv.mpv_get_property_string(self.h, name.encode())
+        if not p:
+            return None
+        text = ctypes.string_at(p).decode()
+        mpv.mpv_free(p)
+        return text
+
+    def set(self, name, value):
+        return mpv.mpv_set_property_string(self.h, name.encode(), value.encode())
+
+    def command(self, *args):
+        return mpv.mpv_command(self.h, (S * (len(args) + 1))(*[a.encode() for a in args], None))
+
+    def draw(self):
+        """Renders a new frame if there is one, like MpvRenderSurface. True when a picture came out."""
+        if not mpv.mpv_render_context_update(self.render) & UPDATE_FRAME:
+            return False
+        rc = mpv.mpv_render_context_render(self.render, params(
+            (SW_SIZE, (I * 2)(W, H)), (SW_FORMAT, ctypes.create_string_buffer(b"bgra")),
+            (SW_STRIDE, ctypes.pointer(ctypes.c_size_t(W * 4))), (SW_POINTER, self.pixels)))
+        return rc >= 0 and len(set(self.pixels.raw[: W * H * 4 : 4])) > 8
+
+    def play(self, target, while_playing=lambda: None, timeout=30):
+        """(reached the end, codecs, frames seen, errors)"""
+        self.errors, codecs, frames, ended = [], "", 0, None
+        self.command("loadfile", str(target), "replace")
+        deadline = time.time() + timeout
+        while ended is None and time.time() < deadline:
+            event = mpv.mpv_wait_event(self.h, 0.01).contents
+            if event.id == LOG_MESSAGE:
+                m = ctypes.cast(event.data, ctypes.POINTER(LogMessage)).contents
+                self.errors.append(f"{m.prefix.decode()}: {m.text.decode(errors='replace').strip()}")
+            elif event.id == END_FILE:
+                e = ctypes.cast(event.data, ctypes.POINTER(EndFile)).contents
+                ended = e.reason == EOF
+            frames += self.draw()
+            codecs = " ".join(filter(None, (self.get("video-format"), self.get("audio-codec-name")))) or codecs
+            while_playing()
+        return bool(ended), codecs, frames, self.errors
+
+    def close(self):
+        mpv.mpv_render_context_free(self.render)
+        mpv.mpv_terminate_destroy(self.h)
+
+
+def playback():
+    player = Player()
+    print(player.get("mpv-version"), "/ FFmpeg", player.get("ffmpeg-version"))
+    for f in sorted(samples.iterdir()):
+        if f.suffix in NOT_MEDIA or f.name.startswith("stream"):
+            continue
+        ended, codecs, frames, errors = player.play(f)
+        is_video = f.name[0].isalpha() and not f.name.startswith(("song", "alac"))
+        check(f"play {f.name}", ended and not errors and bool(codecs) and (frames > 5 or not is_video), f"{codecs}, {frames} frames {errors or ''}")
+    player.close()
+
+
+def sound_filters():
+    """SoundChain and SilenceFilter."""
+    player = Player()
+    bands = "".join(f",equalizer@b{i}=f={f}:t=q:w=1.41:g=3.000" for i, f in enumerate((31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)))
+    chain = ("@cueflow-sound:lavfi=[ebur128=metadata=1,volume@pre=volume=-3.000dB:precision=double,aformat=sample_fmts=dblp" + bands +
+             ",lowshelf@bass=f=100:t=q:w=0.707:g=2.000,highshelf@treble=f=10000:t=q:w=0.707:g=2.000,alimiter=limit=0.98:level=0]")
+    rate = "@cueflow-rate:lavfi=[aformat=sample_rates=44100|48000|88200|96000]"
+    check("add equalizer", player.command("af", "add", f"{rate},{chain}") == 0)
+    check("add silence detection", player.command("af", "add", "@cueflow-quiet:lavfi=[silencedetect=n=-50dB:d=3]") == 0)
+    seen = {}
+
+    def look():
+        seen["loudness"] = seen.get("loudness") or "lavfi.r128.M" in (player.get("af-metadata/cueflow-sound") or "")
+        if player.get("audio-params/samplerate") and "gain" not in seen and seen["loudness"]:
+            seen["gain"] = player.command("af-command", "cueflow-sound", "gain", "-6.000", "equalizer@b3")
+
+    ended, _, _, errors = player.play(samples / "song.flac", look)
+    check("play through the equalizer", ended and not errors, str(errors or ""))
+    check("loudness is measured", bool(seen["loudness"]))
+    check("change a band while playing", seen.get("gain") == 0, str(seen.get("gain")))
+    player.close()
+
+
+def picture_filters():
+    player = Player(deinterlace="yes", hwdec="no")
+    ended, _, frames, errors = player.play(samples / "mpeg2-mp2.ts")
+    check("deinterlace", ended and frames > 5 and not errors, str(errors or ""))
+    player.set("deinterlace", "no")
+    player.set("video-rotate", "90")
+    ended, _, frames, errors = player.play(samples / "h264-aac.mp4")
+    check("turn an upright video", ended and frames > 5 and not errors, str(errors or ""))
+    player.set("speed", "1.5")
+    ended, _, _, errors = player.play(samples / "song.flac")
+    check("faster without a higher pitch", ended and not errors, str(errors or ""))
+    player.close()
+
+
+def streams():
+    class Quiet(http.server.SimpleHTTPRequestHandler):
+        def log_message(self, *_):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(samples)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    player = Player()
+    known = player.get("protocol-list") or ""
+    check("https is there", "https" in known)
+    for name in ("h264-aac.mp4", "stream.m3u8"):
+        ended, codecs, frames, errors = player.play(f"http://127.0.0.1:{server.server_port}/{name}")
+        check(f"stream {name}", ended and frames > 5 and not errors, f"{codecs} {errors or ''}")
+    player.close()
+    server.shutdown()
+
+
+def run(program, *args):
+    return subprocess.run([str(out / (program + EXE)), *map(str, args)], capture_output=True, timeout=60, stdin=subprocess.DEVNULL)
+
+
+def programs():
+    """The commands of FfprobeMediaProbe, FfmpegSubtitleExtractor and FfmpegAudioDecoder."""
+    for f in sorted(samples.iterdir()):
+        if f.suffix in NOT_MEDIA or f.name.startswith("stream"):
+            continue
+        r = run("ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", "-show_chapters", f)
+        found = [s.get("codec_name", "?") for s in json.loads(r.stdout or b"{}").get("streams", [])]
+        check(f"ffprobe {f.name}", r.returncode == 0 and bool(found) and "?" not in found and not r.stderr, " ".join(found) + r.stderr.decode()[:200])
+    scale = ("-frames:v", "1", "-vf", "scale='min(160,iw)':-2", "-f", "image2pipe", "-c:v", "mjpeg", "-")
+    r = run("ffmpeg", "-v", "error", "-i", samples / "song-cover.mp3", "-map", "0:v:0", "-map", "-0:V", *scale)
+    check("cover of a song", r.stdout[:2] == b"\xff\xd8", r.stderr.decode()[:200])
+    for name in ("h264-aac.mp4", "hevc10-ac3-ass.mkv", "av1.mp4", "vp9-opus.webm"):
+        r = run("ffmpeg", "-v", "error", "-ss", "00:00:00.5", "-i", samples / name, *scale)
+        check(f"cover of {name}", r.stdout[:2] == b"\xff\xd8", r.stderr.decode()[:200])
+    for name, stream, muxer in (("h264-aac-srt.mkv", 2, "srt"), ("hevc10-ac3-ass.mkv", 2, "ass")):
+        target = samples / f"extracted.{muxer}.srt"
+        r = run("ffmpeg", "-nostdin", "-v", "error", "-y", "-i", samples / name, "-map", f"0:{stream}", "-f", muxer, target)
+        check(f"subtitles as {muxer}", r.returncode == 0 and "Halo CueFlow" in target.read_text(encoding="utf-8"), r.stderr.decode()[:200])
+        target.unlink(missing_ok=True)
+    for name in ("song.opus", "h264-aac.mp4", "song.wma"):
+        target = samples / "sound.srt"
+        r = run("ffmpeg", "-nostdin", "-v", "error", "-y", "-i", samples / name, "-map", "0:a:0", "-vn", "-sn", "-dn",
+                "-af", "aresample=async=1:first_pts=0", "-ac", "1", "-ar", "16000", "-f", "s16le", target)
+        size = target.stat().st_size if target.exists() else 0
+        check(f"sound of {name} as PCM", r.returncode == 0 and 60_000 < size < 70_000, f"{size} bytes {r.stderr.decode()[:200]}")
+        target.unlink(missing_ok=True)
+
+
+for part in (playback, sound_filters, picture_filters, streams, programs):
+    part()
+print(f"\n{len(failures)} failed" + "".join(f"\n  {f}" for f in failures))
+sys.exit(1 if failures else 0)
