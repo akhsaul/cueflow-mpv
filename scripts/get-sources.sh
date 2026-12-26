@@ -1,12 +1,10 @@
 #!/usr/bin/env bash
-# Downloads the submodules (mpv, FFmpeg and what they need), without their history. GitHub Actions does this;
-# on your own computer it is only needed for building there.
-#   To free the space again: git submodule deinit --all --force
+# Downloads the submodules (mpv, FFmpeg and what they need), without their history, and the tags of mpv and FFmpeg.
+# In GitHub Actions the checkout has already brought the submodules, so only the tags are left to fetch.
+#   To free the space again on your own computer: git submodule deinit --all --force
 set -euo pipefail
 cd "$(dirname "$0")/.."
-git submodule update --init --depth 1 --jobs 4
-# libplacebo reads the Vulkan headers even when it is built without Vulkan.
-git -C sources/libplacebo submodule update --init --depth 1 3rdparty/{glad,fast_float,jinja,markupsafe,Vulkan-Headers}
+git submodule update --init --recursive --depth 1 --jobs 4
 # The tag gives mpv and FFmpeg their version number. It must be the commit this repository points to.
 for name in mpv ffmpeg; do
   tag=$(git config -f .gitmodules "submodule.sources/$name.tag")
