@@ -208,15 +208,21 @@ def hdr():
     """The colours of HDR on an ordinary screen, through each way this computer has. Without any, it must still play."""
     for api in (() if WINDOWS else ("egl",)) + ("vulkan",):
         player = Player(hwdec="no", **{"gpu-sw": "yes"})
-        added = player.command("vf", "add", f"@cueflow-hdr:gpu=api={api}:w=640:h=360") == 0
-        ended, _, frames, errors = player.play(samples / "hdr10.mkv")
+        result = []
+
+        def add():  # like CueFlow, once mpv has told that this is HDR
+            if not result and player.get("video-params/gamma") == "pq":
+                result.append(player.command("vf", "add", f"@cueflow-hdr:gpu=api={api}:w=640:h=360"))
+
+        ended, _, frames, errors = player.play(samples / "hdr10.mkv", add)
+        added = result == [0]
         r, g, b = yellow(player)
         right = r > 150 and g > 160 and b < 60
         needed = api in sys.argv[4:]
         if added or needed:
             check(f"HDR colours through {api}", added and ended and frames > 5 and right, f"{r} {g} {b} {errors or ''}")
         else:
-            check(f"HDR plays without {api}", ended and frames > 5, f"{r} {g} {b} {errors or ''}")
+            check(f"HDR plays without {api}", bool(result) and ended and frames > 5, f"{r} {g} {b}")
         player.close()
 
 
