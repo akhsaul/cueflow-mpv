@@ -18,6 +18,8 @@ mpv, FFmpeg, dan pustaka lainnya ada di `sources/` sebagai **submodule**: penunj
 
 `git clone` biasa hanya mengambil skrip, dan folder di `sources/` tetap kosong. GitHub Actions mengunduh isinya saat membangun. Kalau suatu saat perlu melihat atau mengubah kode sumbernya di komputer sendiri, jalankan `scripts/get-sources.sh`.
 
+Perubahan pada kode sumber hanya berupa tambalan kecil di `patches/`, yang dipasang saat membangun. Setiap berkas menjelaskan alasannya.
+
 ## Memakai GitHub Actions
 
 1. Buat repo kosong di GitHub, lalu unggah isi folder ini ke cabang `main`.

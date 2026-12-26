@@ -3,7 +3,7 @@
 MPV_FEATURES=(
   -Dauto_features=disabled -Dcplayer=false -Dlibmpv=true -Dgpl=true -Dbuild-date=false -Dlua=disabled
   -Dvector=enabled -Dzlib=enabled -Diconv=enabled
-  -Dplain-gl=enabled -Dcuda-hwaccel=enabled
+  -Dplain-gl=enabled -Dcuda-hwaccel=enabled -Dcuda-interop=enabled
 )
 case $PLATFORM in
   # Sound goes through PulseAudio (which PipeWire answers too) or ALSA; the picture through Compose or an X11 window.

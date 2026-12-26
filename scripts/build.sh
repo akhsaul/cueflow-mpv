@@ -58,7 +58,7 @@ publish_private() {
 # once NAME COMMAND…: skips what an earlier run finished, unless its version, its function or the lists changed.
 once() {
   local name=$1 key; shift
-  key=$( { commit_of "$name"; declare -f "$1"; echo "$* $CFLAGS $LDFLAGS"; [ "$name" = ffmpeg ] && echo "${FFMPEG_FEATURES[@]}"; [ "$name" = xorg ] && echo "$XORG_LIBS"; echo "${PREVIOUS:-}"; } | sha256sum | cut -c1-16)
+  key=$( { commit_of "$name"; declare -f "$1"; echo "$* $CFLAGS $LDFLAGS"; [ "$name" = ffmpeg ] && echo "${FFMPEG_FEATURES[@]}"; [ "$name" = xorg ] && echo "$XORG_LIBS"; [ "$name" = mpv ] && echo "${MPV_FEATURES[@]}" && cat "$ROOT"/patches/mpv-*.patch; echo "${PREVIOUS:-}"; } | sha256sum | cut -c1-16)
   PREVIOUS=$key
   [ -e "$DONE/$name-$key" ] && return
   say "$name"
@@ -128,6 +128,8 @@ build_mpv() {
   local link=(-Wl,--exclude-libs,ALL)
   [ $PLATFORM = linux ] && link+=(-static-libgcc)
   rm -rf "${BUILD:?}/mpv"
+  git -C "$SRC/mpv" checkout -q -- .
+  git -C "$SRC/mpv" apply "$ROOT"/patches/mpv-*.patch
   LDFLAGS="$LDFLAGS ${link[*]}" meson setup "$BUILD/mpv" "$SRC/mpv" --prefix "$PREFIX" --libdir lib --buildtype release \
     --default-library shared --wrap-mode nodownload $([ $PLATFORM = windows ] && echo -Dprefer_static=true) "${MPV_FEATURES[@]}"
   meson compile -C "$BUILD/mpv" -j "$JOBS"
