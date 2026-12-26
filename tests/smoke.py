@@ -2,7 +2,7 @@
 
     python tests/smoke.py out/linux-x64 samples [part]
 """
-import ctypes, functools, http.server, json, locale, pathlib, subprocess, sys, threading, time
+import ctypes, ctypes.util, functools, http.server, json, locale, pathlib, subprocess, sys, threading, time
 
 out, samples = (pathlib.Path(a).resolve() for a in sys.argv[1:3])
 WINDOWS = sys.platform == "win32"
@@ -39,7 +39,12 @@ class RenderParam(ctypes.Structure):
 
 
 P, S, I = ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int
-mpv = ctypes.CDLL(str(out / ("libmpv-2.dll" if WINDOWS else "libmpv.so.2")))
+# The FFmpeg of the computer, already in the process as it may be in CueFlow: PipeWire's plugins use it, for example.
+neighbours = {}
+if sys.argv[3:4] == ["neighbours"]:
+    neighbours = {n: ctypes.CDLL(ctypes.util.find_library(n), ctypes.RTLD_GLOBAL) for n in ("avutil", "avcodec", "avformat")}
+# Opened the way JNA does it: on Windows with LOAD_WITH_ALTERED_SEARCH_PATH, elsewhere visible to everything.
+mpv = ctypes.CDLL(str(out / "libmpv-2.dll"), winmode=8) if WINDOWS else ctypes.CDLL(str(out / "libmpv.so.2"), ctypes.RTLD_GLOBAL)
 locale.setlocale(locale.LC_NUMERIC, "C")
 signature(mpv, "mpv_create", P)
 signature(mpv, "mpv_set_option_string", I, P, S, S)
@@ -312,8 +317,33 @@ def programs():
         target.unlink(missing_ok=True)
 
 
-parts = [playback, hardware, hdr, discs, sound_drivers, sound_filters, picture_filters, streams, programs]
-for part in [globals()[name] for name in sys.argv[3:4]] or parts:
+def together():
+    """Every library that is in use comes from the package, and FFmpeg is there once."""
+    names = sorted(f.name for f in out.iterdir() if "-cueflow" in f.name)
+    check("FFmpeg libraries are there", len(names) == 6, " ".join(names))
+    if not WINDOWS:
+        used = {line.split()[-1] for line in open("/proc/self/maps") if "/libav" in line or "/libsw" in line}
+        check("they come from the package", {pathlib.Path(u).name for u in used} == set(names) and all(pathlib.Path(u).parent == out for u in used))
+
+
+def neighbours_apart():
+    """Two FFmpegs in one process, each with its own functions. The one of the computer opens a file, then mpv plays."""
+    avformat = neighbours["avformat"]
+    signature(avformat, "avformat_open_input", I, ctypes.POINTER(P), S, P, P)
+    signature(avformat, "avformat_find_stream_info", I, P, P)
+    signature(avformat, "avformat_close_input", None, ctypes.POINTER(P))
+    used = {line.split()[-1] for line in open("/proc/self/maps") if "/libavformat" in line}
+    check("two FFmpegs are loaded", len(used) == 2, " ".join(sorted(used)))
+    file = P()
+    opened = avformat.avformat_open_input(ctypes.byref(file), str(samples / "h264-aac.mp4").encode(), None, None)
+    check("the computer's FFmpeg reads a file", opened == 0 and avformat.avformat_find_stream_info(file, None) >= 0)
+    playback()
+    sound_filters()
+    avformat.avformat_close_input(ctypes.byref(file))
+
+
+parts = [together, playback, hardware, hdr, discs, sound_drivers, sound_filters, picture_filters, streams, programs]
+for part in [neighbours_apart if name == "neighbours" else globals()[name] for name in sys.argv[3:4]] or parts:
     part()
 print(f"\n{len(failures)} failed" + "".join(f"\n  {f}" for f in failures))
 sys.exit(1 if failures else 0)

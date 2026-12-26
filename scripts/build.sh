@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds libmpv with FFmpeg inside, and small ffmpeg and ffprobe programs, for the system this runs on.
+# Builds libmpv and small ffmpeg and ffprobe programs, which share one set of FFmpeg libraries, for the system this runs on.
 # Result: out/<platform>-x64.  JOBS sets the number of compilers at a time, WORK the folder for sources and objects.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -177,14 +177,28 @@ build_libplacebo() {
   sed -i '/^Libs:/ s/$/ -lstdc++/' "$PREFIX/lib/pkgconfig/libplacebo.pc"
 }
 
+# Libraries that libmpv, ffmpeg and ffprobe use together. They end in -cueflow, so that a program that also has the
+# FFmpeg of the computer never takes one for the other.
 build_ffmpeg() {
+  local more=() name
   rm -rf "${BUILD:?}/ffmpeg"; mkdir "$BUILD/ffmpeg"
-  local more=(); [ $PLATFORM = linux ] && more+=(--enable-pic)
+  for name in $FFMPEG_LIBRARIES; do rm -f "$PREFIX"/{lib,bin,lib/pkgconfig}/{lib,}"$name"{,-*}.*; done
   git -C "$SRC/ffmpeg" checkout -q -- .
   git -C "$SRC/ffmpeg" apply "$ROOT"/patches/ffmpeg-*.patch
+  if [ $PLATFORM = linux ]; then
+    more+=(--enable-pic)
+    # On Linux functions are found by name and version, not by library: LIBAVCODEC_62_CUEFLOW instead of LIBAVCODEC_62.
+    sed -i 's/_MAJOR {/_MAJOR_CUEFLOW {/' "$SRC"/ffmpeg/lib*/lib*.v
+  fi
   (
+    if [ $PLATFORM = windows ]; then
+      # With -static the libraries would not find each other. Everything else still comes from a static library: only
+      # those are in $PREFIX/lib, which is searched first.
+      LDFLAGS="${LDFLAGS/ -static/} -static-libgcc"
+      cp "$(gcc -print-file-name=libwinpthread.a)" "$PREFIX/lib/libwinpthread.a"; cp "$PREFIX/lib/libwinpthread.a" "$PREFIX/lib/libpthread.a"
+    fi
     cd "$BUILD/ffmpeg"
-    "$SRC/ffmpeg/configure" --prefix="$PREFIX" --enable-static --disable-shared --fatal-warnings --pkg-config=pkg-config \
+    "$SRC/ffmpeg/configure" --prefix="$PREFIX" --enable-shared --disable-static --build-suffix=-cueflow --fatal-warnings --pkg-config=pkg-config \
       --extra-cflags="$CFLAGS" --extra-ldflags="$LDFLAGS" "${more[@]}" "${FFMPEG_FEATURES[@]}" ||
       { tail -40 ffbuild/config.log; exit 1; }
     make -s -j "$JOBS"
@@ -192,10 +206,15 @@ build_ffmpeg() {
     # What is on and off, for the description of a release.
     mkdir -p "$PREFIX/features"; cp config.h "$PREFIX/features/ffmpeg-config.h"; cp config_components.h "$PREFIX/features/ffmpeg-components.h"
   )
+  # mpv asks for libavcodec, not for libavcodec-cueflow. Linked with -static, it looks for names that end in .a.
+  for name in $FFMPEG_LIBRARIES; do
+    cp "$PREFIX/lib/pkgconfig/lib$name-cueflow.pc" "$PREFIX/lib/pkgconfig/lib$name.pc"
+    if [ $PLATFORM = windows ]; then cp "$PREFIX/lib/lib$name-cueflow.dll.a" "$PREFIX/lib/lib$name-cueflow.a"; fi
+  done
 }
 
 build_mpv() {
-  # Nothing of FFmpeg and the others is visible outside, so it cannot get mixed up with a copy the process already has.
+  # Nothing of the libraries inside it is visible outside, so it cannot get mixed up with a copy the process already has.
   local link=(-Wl,--exclude-libs,ALL)
   [ $PLATFORM = linux ] && link+=(-static-libgcc)
   rm -rf "${BUILD:?}/mpv"
@@ -215,6 +234,7 @@ build_mpv() {
 say "Downloading the sources"
 "$ROOT/scripts/get-sources.sh"
 
+FFMPEG_LIBRARIES="avutil swresample swscale avcodec avformat avfilter"
 NO_FONTS=(-Drequire-system-font-provider=false -D{fontconfig,directwrite,libunibreak,test,compare,profile,fuzz,checkasm}=disabled)
 # Once more for the packages an earlier run built, in case it did this differently.
 publish_private
@@ -246,7 +266,17 @@ say "Collecting $TARGET"
 rm -rf "$OUT"; mkdir -p "$OUT/licenses"
 if [ $PLATFORM = linux ]; then cp -L "$PREFIX/lib/libmpv.so.2" "$OUT/"; else cp "$PREFIX/bin/libmpv-2.dll" "$OUT/"; fi
 cp "$PREFIX/bin/ffmpeg$EXE" "$PREFIX/bin/ffprobe$EXE" "$OUT/"
-strip --strip-unneeded "$OUT"/{libmpv*,ffmpeg$EXE,ffprobe$EXE}
+for name in $FFMPEG_LIBRARIES; do
+  if [ $PLATFORM = linux ]; then
+    cp "$PREFIX/lib/lib$name-cueflow.so" "$OUT/$(objdump -p "$PREFIX/lib/lib$name-cueflow.so" | awk '$1 == "SONAME" { print $2 }')"
+  else
+    cp "$PREFIX/bin/$name-cueflow"-*.dll "$OUT/"
+  fi
+done
+BINARIES=$(cd "$OUT" && find . -maxdepth 1 -type f -printf '%P\n' | sort)
+(cd "$OUT" && strip --strip-unneeded $BINARIES)
+# Each looks for the others in its own folder. Windows does so by itself.
+[ $PLATFORM = windows ] || (cd "$OUT" && for name in $BINARIES; do patchelf --set-rpath '$ORIGIN' "$name"; done)
 "$ROOT/scripts/check-libraries.sh" "$OUT"
 
 for name in $SOURCES; do
@@ -265,6 +295,6 @@ fi
   echo; echo "Build scripts: commit $(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo unknown)"
 } > "$OUT/BUILD-INFO.txt"
 python3 "$ROOT/scripts/list-features.py" "$PREFIX/features" "$SRC" > "$OUT/features.json"
-(cd "$OUT" && sha256sum libmpv* ffmpeg$EXE ffprobe$EXE > SHA256SUMS)
+(cd "$OUT" && sha256sum $BINARIES > SHA256SUMS)
 [ -z "${GITHUB_ACTIONS:-}" ] || echo "::endgroup::"
 ls -l "$OUT"

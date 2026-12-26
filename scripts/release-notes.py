@@ -40,7 +40,7 @@ for system, folder in (("Linux", linux), ("Windows", windows)):
 others = [(name if len(on) == len(builds) else f"{name} ({on[0]})", version) for (name, version), on in parts.items()]
 patches = re.findall(r"^  (\S+\.patch)$", info, re.M)
 
-print(f"libmpv, ffmpeg, dan ffprobe yang dibangun khusus untuk CueFlow. FFmpeg sudah ada di dalam libmpv.\n\n## Versi\n\n| Komponen | Versi |\n|---|---|")
+print(f"libmpv, ffmpeg, dan ffprobe yang dibangun khusus untuk CueFlow. Ketiganya memakai pustaka FFmpeg yang sama (`…-cueflow…`), jadi semua berkas di paket harus tetap berada di satu folder.\n\n## Versi\n\n| Komponen | Versi |\n|---|---|")
 for name, version, url in versions:
     bold = "**" if name in ("mpv", "ffmpeg") else ""
     only = "" if len(sources[name, version, url]) == len(builds) else f" ({sources[name, version, url][0]})"

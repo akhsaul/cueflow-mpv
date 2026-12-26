@@ -8,9 +8,12 @@ Semua fitur mpv dan FFmpeg dimatikan lebih dulu, lalu hanya yang dipakai CueFlow
 
 | Berkas | Isi |
 |---|---|
-| `libmpv.so.2` / `libmpv-2.dll` | Pemutar, dengan FFmpeg dan pustaka lainnya sudah menyatu di dalamnya |
+| `libmpv.so.2` / `libmpv-2.dll` | Pemutar, dengan pustaka lain selain FFmpeg sudah menyatu di dalamnya |
 | `ffmpeg`, `ffprobe` (`.exe`) | Program kecil untuk memindai library, mengambil sampul, subtitle, dan suara |
+| `libav…-cueflow.so.*`, `libsw…-cueflow.so.*` / `…-cueflow-*.dll` | FFmpeg, satu kali saja, dipakai bersama oleh ketiganya |
 | `licenses/`, `BUILD-INFO.txt`, `SHA256SUMS` | Lisensi, versi dan commit setiap sumber, serta checksum |
+
+Semua berkas itu harus tetap di satu folder, karena masing-masing mencari pustakanya di foldernya sendiri. Akhiran `-cueflow` (dan versi fungsi seperti `LIBAVCODEC_62_CUEFLOW`) menjaga agar tidak tertukar dengan FFmpeg milik sistem.
 
 ## Kode sumber
 
@@ -40,7 +43,7 @@ Alurnya: bangun Linux dan Windows → putar contoh video dan lagu di komputer be
 
 CueFlow mengunduh rilis yang tertulis di `gradle/cueflow-mpv.properties` saat dibangun, lalu memeriksa checksum-nya. Untuk naik versi, ganti versi dan kedua checksum di berkas itu.
 
-Untuk mencoba tanpa memasang: `CUEFLOW_MPV_PATH=/path/ke/libmpv.so.2 CueFlow`.
+Untuk mencoba tanpa memasang: `CUEFLOW_MPV_PATH=/path/ke/libmpv.so.2 CueFlow`, dengan pustaka FFmpeg di sebelahnya.
 
 ## Mengubah isinya
 
