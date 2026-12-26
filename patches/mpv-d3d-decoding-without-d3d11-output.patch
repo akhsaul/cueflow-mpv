@@ -1,0 +1,16 @@
+The Direct3D 11 video filter, part of d3d-hwaccel, calls functions of d3d11_helpers.c. mpv builds that file only
+together with its Direct3D 11 output, which needs two shader compilers and which CueFlow does not use.
+
+diff --git a/meson.build b/meson.build
+index b15f310..54d6562 100644
+--- a/meson.build
++++ b/meson.build
+@@ -1386,7 +1386,7 @@ if features['vulkan'] or (features['gl'] and features['egl'])
+     sources += files('video/filter/vf_gpu.c')
+ endif
+ 
+-if features['d3d11'] or features['egl-angle-win32'] or (features['vulkan'] and win32)
++if features['d3d11'] or features['egl-angle-win32'] or (features['vulkan'] and win32) or (win32 and get_option('d3d-hwaccel').allowed())
+     sources += files('video/out/gpu/d3d11_helpers.c')
+     features += {'dxgi-debug-d3d11': cc.has_header_symbol('d3d11sdklayers.h', 'DXGI_DEBUG_D3D11')}
+ endif
