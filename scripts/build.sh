@@ -112,6 +112,12 @@ build_openssl() {
     "$version" > "$PREFIX/lib/pkgconfig/openssl.pc"
 }
 
+build_libplacebo() {
+  meson_lib libplacebo -Dauto_features=disabled -Dopengl=enabled -D{demos,tests}=false
+  # A part of it is C++, which its .pc file does not say.
+  sed -i '/^Libs:/ s/$/ -lstdc++/' "$PREFIX/lib/pkgconfig/libplacebo.pc"
+}
+
 build_ffmpeg() {
   rm -rf "${BUILD:?}/ffmpeg"; mkdir "$BUILD/ffmpeg"
   local more=(); [ $PLATFORM = linux ] && more+=(--enable-pic)
@@ -132,7 +138,8 @@ build_mpv() {
   rm -rf "${BUILD:?}/mpv"
   git -C "$SRC/mpv" checkout -q -- .
   git -C "$SRC/mpv" apply "$ROOT"/patches/mpv-*.patch
-  LDFLAGS="$LDFLAGS ${link[*]}" meson setup "$BUILD/mpv" "$SRC/mpv" --prefix "$PREFIX" --libdir lib --buildtype release \
+  # b_lundef: a missing function stops the build instead of the program that loads the library.
+  LDFLAGS="$LDFLAGS ${link[*]}" meson setup "$BUILD/mpv" "$SRC/mpv" --prefix "$PREFIX" --libdir lib --buildtype release -Db_lundef=true \
     --default-library shared --wrap-mode nodownload $([ $PLATFORM = windows ] && echo -Dprefer_static=true) "${MPV_FEATURES[@]}"
   meson compile -C "$BUILD/mpv" -j "$JOBS"
   meson install -C "$BUILD/mpv" --quiet
@@ -153,7 +160,7 @@ once fribidi meson_lib fribidi -D{docs,bin,tests}=false
 once harfbuzz meson_lib harfbuzz -Dauto_features=disabled -Dfreetype=enabled
 # CueFlow draws subtitles itself; mpv cannot be built without libass, so it comes without fonts.
 once libass meson_lib libass "${NO_FONTS[@]}"
-once libplacebo meson_lib libplacebo -Dauto_features=disabled -Dopengl=enabled -D{demos,tests}=false
+once libplacebo build_libplacebo
 once ffmpeg build_ffmpeg
 once mpv build_mpv
 
