@@ -1,0 +1,60 @@
+[submodule "sources/zlib"]
+	path = sources/zlib
+	url = https://github.com/madler/zlib
+	tag = v1.3.2
+	shallow = true
+	ignore = dirty
+[submodule "sources/nvcodec"]
+	path = sources/nvcodec
+	url = https://github.com/FFmpeg/nv-codec-headers
+	tag = n13.0.19.1
+	shallow = true
+	ignore = dirty
+[submodule "sources/dav1d"]
+	path = sources/dav1d
+	url = https://github.com/videolan/dav1d
+	tag = 1.6.0
+	shallow = true
+	ignore = dirty
+[submodule "sources/freetype"]
+	path = sources/freetype
+	url = https://github.com/freetype/freetype
+	tag = VER-2-15-0
+	shallow = true
+	ignore = dirty
+[submodule "sources/fribidi"]
+	path = sources/fribidi
+	url = https://github.com/fribidi/fribidi
+	tag = v1.0.18
+	shallow = true
+	ignore = dirty
+[submodule "sources/harfbuzz"]
+	path = sources/harfbuzz
+	url = https://github.com/harfbuzz/harfbuzz
+	tag = 15.2.0
+	shallow = true
+	ignore = dirty
+[submodule "sources/libass"]
+	path = sources/libass
+	url = https://github.com/libass/libass
+	tag = 0.17.5
+	shallow = true
+	ignore = dirty
+[submodule "sources/libplacebo"]
+	path = sources/libplacebo
+	url = https://github.com/haasn/libplacebo
+	tag = v7.387.0
+	shallow = true
+	ignore = dirty
+[submodule "sources/ffmpeg"]
+	path = sources/ffmpeg
+	url = https://github.com/FFmpeg/FFmpeg
+	tag = n9.0.3
+	shallow = true
+	ignore = dirty
+[submodule "sources/mpv"]
+	path = sources/mpv
+	url = https://github.com/mpv-player/mpv
+	tag = v0.42.0
+	shallow = true
+	ignore = dirty

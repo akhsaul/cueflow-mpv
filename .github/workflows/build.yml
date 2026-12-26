@@ -25,13 +25,25 @@ jobs:
       - run: apt-get update -q && apt-get install -qy --no-install-recommends git ca-certificates
       - uses: actions/checkout@v7
       - run: bash scripts/setup-ubuntu.sh
-      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - uses: actions/cache@v6
+      - run: git config --global --add safe.directory '*'
+      # What is built stays for the next run, also when a later step fails.
+      - uses: actions/cache/restore@v6
         with:
-          path: work
-          key: linux-${{ hashFiles('versions.sh', 'features/*', 'scripts/build.sh', 'scripts/setup-ubuntu.sh') }}
-          restore-keys: linux-
+          path: |
+            work/*/prefix
+            work/*/done
+          key: linux-${{ hashFiles('.gitmodules', 'features/*', 'scripts/build.sh', 'scripts/xorg-libs.sh', 'scripts/setup-ubuntu.sh') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            linux-${{ hashFiles('.gitmodules', 'features/*', 'scripts/build.sh', 'scripts/xorg-libs.sh', 'scripts/setup-ubuntu.sh') }}-
+            linux-
       - run: scripts/build.sh
+      - if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            work/*/prefix
+            work/*/done
+          key: linux-${{ hashFiles('.gitmodules', 'features/*', 'scripts/build.sh', 'scripts/xorg-libs.sh', 'scripts/setup-ubuntu.sh') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v7
         with:
           name: linux-x64
@@ -54,12 +66,25 @@ jobs:
           update: true
           install: git make diffutils
           pacboy: gcc:p cmake:p ninja:p meson:p nasm:p pkgconf:p python:p libiconv:p
-      - uses: actions/cache@v6
+      - run: git config --global --add safe.directory '*'
+      # What is built stays for the next run, also when a later step fails.
+      - uses: actions/cache/restore@v6
         with:
-          path: work
-          key: windows-${{ hashFiles('versions.sh', 'features/*', 'scripts/build.sh') }}
-          restore-keys: windows-
+          path: |
+            work/*/prefix
+            work/*/done
+          key: windows-${{ hashFiles('.gitmodules', 'features/*', 'scripts/build.sh', 'scripts/xorg-libs.sh') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            windows-${{ hashFiles('.gitmodules', 'features/*', 'scripts/build.sh', 'scripts/xorg-libs.sh') }}-
+            windows-
       - run: scripts/build.sh
+      - if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            work/*/prefix
+            work/*/done
+          key: windows-${{ hashFiles('.gitmodules', 'features/*', 'scripts/build.sh', 'scripts/xorg-libs.sh') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v7
         with:
           name: windows-x64
@@ -118,6 +143,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
+      - run: scripts/pack-sources.sh "cueflow-mpv-$GITHUB_REF_NAME-sources.tar.xz"
       - uses: actions/download-artifact@v8
         with: { name: linux-x64, path: linux-x64 }
       - uses: actions/download-artifact@v8
@@ -126,7 +152,6 @@ jobs:
           chmod +x linux-x64/ffmpeg linux-x64/ffprobe
           tar -cJf "cueflow-mpv-$GITHUB_REF_NAME-linux-x64.tar.xz" linux-x64
           zip -qr9 "cueflow-mpv-$GITHUB_REF_NAME-windows-x64.zip" windows-x64
-          scripts/pack-sources.sh "cueflow-mpv-$GITHUB_REF_NAME-sources.tar.xz"
           sha256sum cueflow-mpv-* > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" cueflow-mpv-* SHA256SUMS --verify-tag --title "$GITHUB_REF_NAME" --notes-file linux-x64/BUILD-INFO.txt
         env:

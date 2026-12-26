@@ -2,20 +2,17 @@
 # Packs the source code everything is built from into one archive.   scripts/pack-sources.sh sources.tar.xz
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd) ARCHIVE=$(realpath -m "$1")
-. "$ROOT/versions.sh"
+. "$ROOT/scripts/xorg-libs.sh"
+"$ROOT/scripts/get-sources.sh"
 DIR=$(mktemp -d); trap 'rm -rf "$DIR"' EXIT
-mkdir "$DIR/sources"; cd "$DIR/sources"
-while read -r name tag commit url; do
-  [ -n "$name" ] || continue
-  git -c advice.detachedHead=false clone -q --depth 1 --branch "$tag" "$url" "$name"
-  [ "$(git -C "$name" rev-parse HEAD)" = "$commit" ] || { echo "$name $tag is not commit $commit any more" >&2; exit 1; }
-  [ "$name" != libplacebo ] || git -C "$name" submodule update -q --init --depth 1 3rdparty/glad 3rdparty/fast_float 3rdparty/jinja 3rdparty/markupsafe
-done <<<"$SOURCES"
 while read -r name sum; do
   [ -n "$name" ] || continue
-  curl -fsSLO --retry 3 "https://xorg.freedesktop.org/releases/individual/lib/$name.tar.xz"
-  echo "$sum  $name.tar.xz" | sha256sum -c --quiet
+  curl -fsSL --retry 3 -o "$DIR/$name.tar.xz" "https://xorg.freedesktop.org/releases/individual/lib/$name.tar.xz"
+  echo "$sum  $DIR/$name.tar.xz" | sha256sum -c --quiet
 done <<<"$XORG_LIBS"
-git -C "$ROOT" archive --prefix=cueflow-mpv/ HEAD | tar -x
-find . -name .git -prune -exec rm -rf {} +
-tar -C "$DIR" -cJf "$ARCHIVE" sources
+cd "$ROOT"
+git ls-files --recurse-submodules -z | tar --null --no-recursion -T - --transform 's#^#cueflow-mpv/#' -cf "$DIR/all.tar"
+git -C sources/libplacebo ls-files --recurse-submodules -z 3rdparty |
+  tar -C sources/libplacebo --null --no-recursion -T - --ignore-failed-read --transform 's#^#cueflow-mpv/sources/libplacebo/#' -rf "$DIR/all.tar"
+tar -C "$DIR" --transform 's#^#cueflow-mpv/#' -rf "$DIR/all.tar" $(cd "$DIR" && ls ./*.tar.xz | sed 's#^\./##')
+xz -T0 -c "$DIR/all.tar" > "$ARCHIVE"

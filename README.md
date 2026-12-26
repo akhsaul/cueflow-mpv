@@ -12,6 +12,12 @@ Semua fitur mpv dan FFmpeg dimatikan lebih dulu, lalu hanya yang dipakai CueFlow
 | `ffmpeg`, `ffprobe` (`.exe`) | Program kecil untuk memindai library, mengambil sampul, subtitle, dan suara |
 | `licenses/`, `BUILD-INFO.txt`, `SHA256SUMS` | Lisensi, versi dan commit setiap sumber, serta checksum |
 
+## Kode sumber
+
+mpv, FFmpeg, dan pustaka lainnya ada di `sources/` sebagai **submodule**: penunjuk ke commit tertentu di repo aslinya, bukan salinan kode. GitHub menampilkannya sebagai tautan.
+
+`git clone` biasa hanya mengambil skrip, dan folder di `sources/` tetap kosong. GitHub Actions mengunduh isinya saat membangun. Kalau suatu saat perlu melihat atau mengubah kode sumbernya di komputer sendiri, jalankan `scripts/get-sources.sh`.
+
 ## Memakai GitHub Actions
 
 1. Buat repo kosong di GitHub, lalu unggah isi folder ini ke cabang `main`.
@@ -38,7 +44,7 @@ Untuk mencoba tanpa memasang: `CUEFLOW_MPV_PATH=/path/ke/libmpv.so.2 CueFlow`.
 |---|---|
 | Menambah format, filter, atau protokol | `features/ffmpeg.sh` |
 | Menambah fitur mpv | `features/mpv.sh` |
-| Menaikkan versi | `versions.sh` (tag **dan** commit) |
+| Menaikkan versi | `scripts/set-version.sh ffmpeg n9.1`, lalu commit |
 
 Kalau CueFlow memakai filter atau format baru, tambahkan di sini juga. Tanpa itu CueFlow gagal memakainya walaupun berjalan baik dengan mpv dari distro.
 
