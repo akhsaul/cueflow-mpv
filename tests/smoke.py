@@ -153,6 +153,13 @@ def hardware():
         ended, _, frames, _ = player.play(samples / name, lambda: used.add(player.get("hwdec-current")))
         check(f"decode {name} as this computer can", ended and frames > 5, " ".join(sorted(used - {None})))
     player.close()
+    player = Player(**{"hwdec-copy-max-width": "160", "hwdec-copy-max-height": "160"})
+    for name in ("h264-aac.mp4", "hevc10-ac3-ass.mkv"):
+        seen = set()
+        ended, _, frames, _ = player.play(samples / name, lambda: seen.add((player.get("hwdec-current"), player.get("video-params/w"))))
+        shrunk = {width for decoder, width in seen if decoder == "vaapi-copy" and width}
+        check(f"shrink {name} before it is copied", ended and frames > 5 and shrunk <= {"160"}, "done" if shrunk else "not on this computer")
+    player.close()
 
 
 def discs():

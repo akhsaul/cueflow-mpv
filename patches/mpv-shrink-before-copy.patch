@@ -1,0 +1,195 @@
+Decoding on the graphics card and copying a 4K picture back is slower than the film on small computers (16 to 21
+pictures a second on an Intel HD 620). CueFlow shows at most 1920x1080, so the card may shrink the picture first (82 a
+second): --hwdec-copy-max-width and --hwdec-copy-max-height. For VAAPI only.
+
+diff --git a/video/decode/vd_lavc.c b/video/decode/vd_lavc.c
+index 2eb9933..314c084 100644
+--- a/video/decode/vd_lavc.c
++++ b/video/decode/vd_lavc.c
+@@ -22,6 +22,9 @@
+ #include <stdbool.h>
+ 
+ #include <libavcodec/avcodec.h>
++#include <libavfilter/avfilter.h>
++#include <libavfilter/buffersink.h>
++#include <libavfilter/buffersrc.h>
+ #include <libavformat/version.h>
+ #include <libavutil/common.h>
+ #include <libavutil/hwcontext.h>
+@@ -149,6 +152,8 @@ struct hwdec_opts {
+     int hwdec_image_format;
+     int hwdec_extra_frames;
+     int hwdec_threads;
++    int copy_max_width;
++    int copy_max_height;
+ };
+ 
+ const struct m_sub_options hwdec_conf = {
+@@ -166,6 +171,10 @@ const struct m_sub_options hwdec_conf = {
+             {"no", INT_MAX}, {"yes", 1}), M_RANGE(1, INT_MAX),
+             .flags = UPDATE_HWDEC},
+         {"hwdec-threads", OPT_INT(hwdec_threads), M_RANGE(0, DBL_MAX)},
++        {"hwdec-copy-max-width", OPT_INT(copy_max_width), M_RANGE(0, 16384),
++            .flags = UPDATE_HWDEC},
++        {"hwdec-copy-max-height", OPT_INT(copy_max_height), M_RANGE(0, 16384),
++            .flags = UPDATE_HWDEC},
+         {"vd-lavc-software-fallback", OPT_REPLACED("hwdec-software-fallback")},
+         {0}
+     },
+@@ -247,6 +256,13 @@ typedef struct lavc_ctx {
+ 
+     struct mp_image_pool *hwdec_swpool;
+ 
++    // Shrinks pictures before they are copied (hwdec-copy-max-width/height).
++    AVFilterGraph *shrink_graph;
++    AVFilterContext *shrink_in, *shrink_out;
++    AVBufferRef *shrink_frames; // what the graph was made for
++    int shrink_w, shrink_h, shrink_csp, shrink_range;
++    bool shrink_failed;
++
+     AVBufferRef *cached_hw_frames_ctx;
+ 
+     // --- The following fields are protected by dr_lock.
+@@ -930,11 +946,20 @@ static void flush_all(struct mp_filter *vd)
+     reset_avctx(vd);
+ }
+ 
++static void shrink_uninit(vd_ffmpeg_ctx *ctx)
++{
++    avfilter_graph_free(&ctx->shrink_graph);
++    av_buffer_unref(&ctx->shrink_frames);
++    ctx->shrink_in = ctx->shrink_out = NULL;
++}
++
+ static void uninit_avctx(struct mp_filter *vd)
+ {
+     vd_ffmpeg_ctx *ctx = vd->priv;
+ 
+     flush_all(vd);
++    shrink_uninit(ctx);
++    ctx->shrink_failed = false;
+     av_frame_free(&ctx->pic);
+     mp_free_av_packet(&ctx->avpkt);
+     av_buffer_unref(&ctx->cached_hw_frames_ctx);
+@@ -1339,6 +1364,109 @@ static int decode_frame(struct mp_filter *vd)
+     return ret;
+ }
+ 
++static bool shrink_init(vd_ffmpeg_ctx *ctx, AVFrame *in, int w, int h)
++{
++    if (ctx->shrink_graph && ctx->shrink_w == w && ctx->shrink_h == h &&
++        ctx->shrink_frames->data == in->hw_frames_ctx->data &&
++        ctx->shrink_csp == in->colorspace && ctx->shrink_range == in->color_range)
++        return true;
++
++    shrink_uninit(ctx);
++    const AVFilter *scale = avfilter_get_by_name("scale_vaapi");
++    AVBufferSrcParameters *par = av_buffersrc_parameters_alloc();
++    AVFilterGraph *graph = ctx->shrink_graph = avfilter_graph_alloc();
++    ctx->shrink_frames = av_buffer_ref(in->hw_frames_ctx);
++    bool ok = false;
++    if (!scale || !par || !graph || !ctx->shrink_frames)
++        goto done;
++
++    ctx->shrink_in =
++        avfilter_graph_alloc_filter(graph, avfilter_get_by_name("buffer"), "in");
++    if (!ctx->shrink_in)
++        goto done;
++    par->format = in->format;
++    par->width = in->width;
++    par->height = in->height;
++    par->time_base = (AVRational){1, AV_TIME_BASE};
++    par->hw_frames_ctx = in->hw_frames_ctx; // copied by the next function
++    par->color_space = in->colorspace;
++    par->color_range = in->color_range;
++    if (av_buffersrc_parameters_set(ctx->shrink_in, par) < 0 ||
++        avfilter_init_str(ctx->shrink_in, NULL) < 0)
++        goto done;
++
++    char size[40];
++    snprintf(size, sizeof(size), "w=%d:h=%d", w, h);
++    AVFilterContext *scaler = NULL;
++    if (avfilter_graph_create_filter(&scaler, scale, "scale", size, NULL, graph) < 0 ||
++        avfilter_graph_create_filter(&ctx->shrink_out, avfilter_get_by_name("buffersink"),
++                                     "out", NULL, NULL, graph) < 0 ||
++        avfilter_link(ctx->shrink_in, 0, scaler, 0) < 0 ||
++        avfilter_link(scaler, 0, ctx->shrink_out, 0) < 0 ||
++        avfilter_graph_config(graph, NULL) < 0)
++        goto done;
++
++    ctx->shrink_w = w;
++    ctx->shrink_h = h;
++    ctx->shrink_csp = in->colorspace;
++    ctx->shrink_range = in->color_range;
++    ok = true;
++
++done:
++    av_free(par);
++    if (!ok)
++        shrink_uninit(ctx);
++    return ok;
++}
++
++// Reading a picture from the memory of the graphics card is slow, above all
++// 4K. If a smaller one is enough, the card makes it smaller first.
++// Returns NULL if the picture is to be copied as it is.
++static struct mp_image *shrink_hw_image(struct mp_filter *vd, struct mp_image *img)
++{
++    vd_ffmpeg_ctx *ctx = vd->priv;
++    int max_w = ctx->hwdec_opts->copy_max_width;
++    int max_h = ctx->hwdec_opts->copy_max_height;
++
++    if (max_w < 2 || max_h < 2 || ctx->shrink_failed ||
++        img->imgfmt != IMGFMT_VAAPI || (img->fields & MP_IMGFIELD_INTERLACED) ||
++        img->dovi || img->film_grain)
++        return NULL;
++
++    // The scaler takes only what is inside of the crop.
++    int src_w = mp_rect_w(img->params.crop), src_h = mp_rect_h(img->params.crop);
++    if (src_w < 2 || src_h < 2)
++        return NULL;
++    if (src_h > src_w)
++        MPSWAP(int, max_w, max_h);
++    double scale = MPMIN(max_w / (double)src_w, max_h / (double)src_h);
++    if (scale >= 1)
++        return NULL;
++    int w = MPMAX((int)(src_w * scale / 2 + 0.5) * 2, 2);
++    int h = MPMAX((int)(src_h * scale / 2 + 0.5) * 2, 2);
++
++    struct mp_image *res = NULL;
++    AVFrame *in = mp_image_to_av_frame(img);
++    AVFrame *out = av_frame_alloc();
++    if (in && out && in->hw_frames_ctx && shrink_init(ctx, in, w, h) &&
++        av_buffersrc_add_frame_flags(ctx->shrink_in, in, AV_BUFFERSRC_FLAG_PUSH) >= 0 &&
++        av_buffersink_get_frame(ctx->shrink_out, out) >= 0)
++        res = mp_image_from_av_frame(out);
++    av_frame_free(&in);
++    av_frame_free(&out);
++
++    if (!res) {
++        MP_WARN(vd, "The graphics card cannot shrink the picture.\n");
++        shrink_uninit(ctx);
++        ctx->shrink_failed = true;
++        return NULL;
++    }
++
++    mp_image_copy_attributes(res, img);
++    res->params.crop = (struct mp_rect){0, 0, res->w, res->h};
++    return res;
++}
++
+ static int receive_frame(struct mp_filter *vd, struct mp_frame *out_frame)
+ {
+     vd_ffmpeg_ctx *ctx = vd->priv;
+@@ -1389,6 +1517,11 @@ static int receive_frame(struct mp_filter *vd, struct mp_frame *out_frame)
+         return AVERROR_UNKNOWN;
+ 
+     if (ctx->use_hwdec && ctx->hwdec.copying && res->hwctx) {
++        struct mp_image *shrunk = shrink_hw_image(vd, res);
++        if (shrunk) {
++            mp_image_unrefp(&res);
++            res = shrunk;
++        }
+         struct mp_image *sw = mp_image_hw_download(res, ctx->hwdec_swpool);
+         mp_image_unrefp(&res);
+         res = sw;

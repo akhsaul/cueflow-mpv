@@ -5,10 +5,11 @@
 # (demuxers, decoders, parsers); what writes files or changes sound and picture is chosen by name.
 
 # Sound screen: equalizer lowshelf highshelf volume ebur128 alimiter aformat. Skipping silence: silencedetect.
-# mpv itself: bwdif yadif (deinterlacing), rotate transpose hflip vflip (phone videos), aresample scale format.
+# mpv itself: bwdif yadif (deinterlacing), rotate transpose hflip vflip (phone videos), aresample scale format,
+# scale_vaapi (4K made smaller on the graphics card, see patches/mpv-shrink-before-copy.patch).
 FILTERS="
   equalizer lowshelf highshelf volume ebur128 alimiter aformat silencedetect
-  bwdif yadif rotate transpose hflip vflip crop scale format null
+  bwdif yadif rotate transpose hflip vflip crop scale scale_vaapi format null
   aresample anull atrim trim
 "
 
