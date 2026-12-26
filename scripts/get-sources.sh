@@ -5,7 +5,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 git submodule update --init --depth 1 --jobs 4
-git -C sources/libplacebo submodule update --init --depth 1 3rdparty/{glad,fast_float,jinja,markupsafe}
+# libplacebo reads the Vulkan headers even when it is built without Vulkan.
+git -C sources/libplacebo submodule update --init --depth 1 3rdparty/{glad,fast_float,jinja,markupsafe,Vulkan-Headers}
 # The tag gives mpv and FFmpeg their version number. It must be the commit this repository points to.
 for name in mpv ffmpeg; do
   tag=$(git config -f .gitmodules "submodule.sources/$name.tag")
