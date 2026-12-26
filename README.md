@@ -24,7 +24,7 @@ Perubahan pada kode sumber hanya berupa tambalan kecil di `patches/`, yang dipas
 
 1. Buat repo kosong di GitHub, lalu unggah isi folder ini ke cabang `main`.
 2. Build berjalan sendiri setiap kali ada perubahan. Bisa juga lewat tab **Actions → build → Run workflow**.
-3. Unduh hasilnya dari bagian **Artifacts**: `linux-x64` dan `windows-x64`.
+3. Unduh hasilnya dari bagian **Artifacts**: `linux-x64.tar.zst` dan `windows-x64.tar.zst`. Buka dengan `tar -xf` di Linux, atau 7-Zip atau NanaZip versi baru di Windows.
 4. Untuk menerbitkan rilis beserta arsip kode sumbernya, unggah tag, misalnya `git tag v1 && git push origin v1`.
 
 Alurnya: bangun Linux dan Windows → putar contoh video dan lagu di komputer bersih → terbitkan (hanya untuk tag).

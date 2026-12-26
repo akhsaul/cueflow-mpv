@@ -40,10 +40,13 @@ jobs:
             work/*/prefix
             work/*/done
           key: linux-${{ hashFiles('.gitmodules', 'features/*', 'scripts/build.sh', 'scripts/xorg-libs.sh', 'scripts/setup-ubuntu.sh') }}-${{ github.run_id }}-${{ github.run_attempt }}
+      # Less than half the size of the zip GitHub makes, and the programs stay executable.
+      - run: tar -C out -c linux-x64 | zstd --ultra -22 -q -o linux-x64.tar.zst
+        shell: bash
       - uses: actions/upload-artifact@v7
         with:
-          name: linux-x64
-          path: out/linux-x64
+          path: linux-x64.tar.zst
+          archive: false
           if-no-files-found: error
 
   windows:
@@ -60,7 +63,7 @@ jobs:
         with:
           msystem: UCRT64
           update: true
-          install: git make diffutils
+          install: git make diffutils zstd
           pacboy: gcc:p cmake:p ninja:p meson:p nasm:p pkgconf:p python:p libiconv:p
       - run: git config --global --add safe.directory '*'
       # What is built stays for the next run, also when a later step fails.
@@ -81,10 +84,12 @@ jobs:
             work/*/prefix
             work/*/done
           key: windows-${{ hashFiles('.gitmodules', 'features/*', 'scripts/build.sh', 'scripts/xorg-libs.sh') }}-${{ github.run_id }}-${{ github.run_attempt }}
+      # Less than half the size of the zip GitHub makes, and the programs stay executable.
+      - run: tar -C out -c windows-x64 | zstd --ultra -22 -q -o windows-x64.tar.zst
       - uses: actions/upload-artifact@v7
         with:
-          name: windows-x64
-          path: out/windows-x64
+          path: windows-x64.tar.zst
+          archive: false
           if-no-files-found: error
 
   samples:
@@ -117,14 +122,15 @@ jobs:
         with:
           python-version: "3.13"
       - uses: actions/download-artifact@v8
-        with: { name: "${{ matrix.target }}", path: "out/${{ matrix.target }}" }
+        with: { name: "${{ matrix.target }}.tar.zst" }
+      - run: mkdir out && zstd -dc "${{ matrix.target }}.tar.zst" | tar -x -C out
+        shell: bash
       - uses: actions/download-artifact@v8
         with: { name: samples, path: samples }
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
           sudo apt-get install -qy --no-install-recommends libasound2t64 libpulse0 libva2 libva-drm2 libva-x11-2 libx11-6 libxext6 libxfixes3 libxrandr2 libegl1
-          chmod +x out/linux-x64/ffmpeg out/linux-x64/ffprobe
       - run: python tests/smoke.py out/${{ matrix.target }} samples
         env:
           PYTHONIOENCODING: utf-8
@@ -141,11 +147,11 @@ jobs:
       - uses: actions/checkout@v7
       - run: scripts/pack-sources.sh "cueflow-mpv-$GITHUB_REF_NAME-sources.tar.xz"
       - uses: actions/download-artifact@v8
-        with: { name: linux-x64, path: linux-x64 }
+        with: { name: linux-x64.tar.zst }
       - uses: actions/download-artifact@v8
-        with: { name: windows-x64, path: windows-x64 }
+        with: { name: windows-x64.tar.zst }
       - run: |
-          chmod +x linux-x64/ffmpeg linux-x64/ffprobe
+          for f in *-x64.tar.zst; do zstd -dc "$f" | tar -x; done
           tar -cJf "cueflow-mpv-$GITHUB_REF_NAME-linux-x64.tar.xz" linux-x64
           zip -qr9 "cueflow-mpv-$GITHUB_REF_NAME-windows-x64.zip" windows-x64
           sha256sum cueflow-mpv-* > SHA256SUMS
