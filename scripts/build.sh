@@ -100,12 +100,12 @@ build_xorg() {
 }
 
 build_openssl() {
-  # The static OpenSSL of the build system. Naming the .a keeps the linker from choosing the shared one.
-  local dir version
-  dir=$(PKG_CONFIG_PATH= pkg-config --variable=libdir openssl)
+  # The static OpenSSL of the build system. -l:NAME.a keeps the linker from choosing the shared one, and FFmpeg's
+  # configure puts only what starts with -l behind the code that needs it.
+  local version
   version=$(PKG_CONFIG_PATH= pkg-config --modversion openssl)
-  printf 'Name: openssl\nDescription: static OpenSSL\nVersion: %s\nLibs: %s/libssl.a %s/libcrypto.a -ldl -lpthread\n' \
-    "$version" "$dir" "$dir" > "$PREFIX/lib/pkgconfig/openssl.pc"
+  printf 'Name: openssl\nDescription: static OpenSSL\nVersion: %s\nLibs: -l:libssl.a -l:libcrypto.a -ldl -lpthread\n' \
+    "$version" > "$PREFIX/lib/pkgconfig/openssl.pc"
 }
 
 build_ffmpeg() {
