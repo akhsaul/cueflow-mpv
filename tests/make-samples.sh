@@ -17,6 +17,13 @@ f "${video[@]}" "${sound[@]}" -c:v mpeg4 -c:a libmp3lame mpeg4-mp3.avi
 f "${video[@]}" "${sound[@]}" -c:v wmv2 -c:a wmav2 wmv2-wma2.wmv
 f "${video[@]}" "${sound[@]}" -c:v flv -c:a libmp3lame flv-mp3.flv
 f "${video[@]}" "${sound[@]}" -c:v mpeg2video -flags +ilme+ildct -c:a mp2 mpeg2-mp2.ts
+# Older and less common codecs, which turn up inside the same kinds of files.
+f "${video[@]}" "${sound[@]}" -c:v ffv1 -c:a wavpack ffv1-wavpack.mkv
+f "${video[@]}" "${sound[@]}" -c:v huffyuv -c:a adpcm_ima_wav huffyuv-adpcm.avi
+f "${video[@]}" "${sound[@]}" -c:v svq1 -c:a pcm_s16be svq1-pcm.mov
+f "${video[@]}" "${sound[@]}" -c:v cinepak -t 1 -c:a tta cinepak-tta.mkv
+f "${video[@]}" "${sound[@]}" -s 1280x720 -r 25 -c:v dnxhd -profile:v dnxhr_lb -pix_fmt yuv422p -t 1 -c:a pcm_s24le dnxhr-pcm.mov
+f "${video[@]}" "${sound[@]}" -s 720x576 -r 25 -pix_fmt yuv420p -c:v dvvideo -t 1 -ar 48000 -ac 2 -c:a pcm_s16le dv-pcm.avi
 f "${video[@]}" "${sound[@]}" -c:v libx264 -pix_fmt yuv420p -c:a aac -hls_time 1 -hls_playlist_type vod stream.m3u8
 f "${video[@]}" -frames:v 1 cover.png
 f "${sound[@]}" -i cover.png -map 0:a -map 1:v -c:a libmp3lame -c:v copy -id3v2_version 3 -disposition:v attached_pic song-cover.mp3

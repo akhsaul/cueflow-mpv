@@ -31,7 +31,7 @@ have = defines("mpv-config.h", "HAVE_")
 mpv = split({n: have[n.replace("-", "_")] for n in options if n.replace("-", "_") in have})
 
 for name, part in {"mpv": mpv, **ffmpeg}.items():
-    # Parsers and bitstream filters are all on, devices are all off.
-    if not (part["on"] or part["off"]) or (name in ("mpv", "library", "decoder", "demuxer", "filter") and not (part["on"] and part["off"])):
+    # Some kinds are all on (parsers) or all off (devices).
+    if not (part["on"] or part["off"]) or (name in ("mpv", "library", "encoder", "filter") and not (part["on"] and part["off"])):
         sys.exit(f"The list of {name} is incomplete: FFmpeg or mpv records its features differently now")
 json.dump({"mpv": mpv, "ffmpeg": ffmpeg}, sys.stdout, indent=1)

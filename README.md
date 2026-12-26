@@ -2,7 +2,7 @@
 
 Skrip untuk membangun **mpv dan FFmpeg khusus CueFlow** lewat GitHub Actions, untuk Linux dan Windows (x86_64).
 
-Semua fitur mpv dan FFmpeg dimatikan lebih dulu, lalu hanya yang dipakai CueFlow yang dinyalakan. Kode sumber keduanya tidak diubah.
+Semua fitur mpv dan FFmpeg dimatikan lebih dulu, lalu hanya yang dipakai CueFlow yang dinyalakan. Kecuali satu: semua yang bisa **dibaca** FFmpeg tetap menyala (decoder, demuxer, parser), supaya berkas dengan codec langka pun bisa diputar.
 
 ## Hasil
 
@@ -34,7 +34,7 @@ gh release download v0.42.0-stable.1 -R akhsaul/cueflow-mpv -p '*-linux-x64.tar.
 sha256sum -c --ignore-missing SHA256SUMS
 ```
 
-Alurnya: bangun Linux dan Windows → putar contoh video dan lagu di komputer bersih → terbitkan (hanya untuk tag).
+Alurnya: bangun Linux dan Windows → putar contoh video dan lagu di komputer bersih → terbitkan (kalau diminta).
 
 ## Memasang ke CueFlow
 
@@ -51,11 +51,11 @@ Untuk mencoba tanpa memasang: `CUEFLOW_MPV_PATH=/path/ke/libmpv.so.2 CueFlow`.
 
 | Ingin | Ubah |
 |---|---|
-| Menambah format, filter, atau protokol | `features/ffmpeg.sh` |
+| Menambah filter, protokol, atau encoder | `features/ffmpeg.sh` |
 | Menambah fitur mpv | `features/mpv.sh` |
 | Menaikkan versi | `scripts/set-version.sh ffmpeg n9.1`, lalu commit |
 
-Kalau CueFlow memakai filter atau format baru, tambahkan di sini juga. Tanpa itu CueFlow gagal memakainya walaupun berjalan baik dengan mpv dari distro.
+Kalau CueFlow memakai filter baru, tambahkan di sini juga. Tanpa itu CueFlow gagal memakainya walaupun berjalan baik dengan mpv dari distro.
 
 Yang sengaja tidak ada: program `mpv`, Lua/JavaScript, tombol di layar, DVD/Blu-ray, Vulkan, Wayland, tangkapan layar, PipeWire dan JACK langsung (PipeWire tetap bekerja lewat PulseAudio), serta huruf untuk subtitle di libass karena CueFlow menggambar subtitle sendiri.
 
