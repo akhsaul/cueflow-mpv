@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Downloads the submodules (mpv, FFmpeg and what they need), without their history, and the tags of mpv and FFmpeg.
-# In GitHub Actions the checkout has already brought the submodules, so only the tags are left to fetch.
+# GitHub Actions runs this too: actions/checkout can bring submodules, but not their tags
+# (https://github.com/actions/checkout/issues/435), except with their whole history.
 #   To free the space again on your own computer: git submodule deinit --all --force
 set -euo pipefail
 cd "$(dirname "$0")/.."

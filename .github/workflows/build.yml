@@ -20,7 +20,6 @@ jobs:
       # Before the checkout, which otherwise leaves out the .git folder.
       - run: apt-get update -q && apt-get install -qy --no-install-recommends git ca-certificates
       - uses: actions/checkout@v7
-        with: { submodules: recursive }
       - run: bash scripts/setup-ubuntu.sh
       - run: git config --global --add safe.directory '*'
       # What is built stays for the next run, also when a later step fails.
@@ -57,7 +56,6 @@ jobs:
       - run: git config --global core.autocrlf false
         shell: pwsh
       - uses: actions/checkout@v7
-        with: { submodules: recursive }
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -141,7 +139,6 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
-        with: { submodules: recursive }
       - run: scripts/pack-sources.sh "cueflow-mpv-$GITHUB_REF_NAME-sources.tar.xz"
       - uses: actions/download-artifact@v8
         with: { name: linux-x64, path: linux-x64 }
