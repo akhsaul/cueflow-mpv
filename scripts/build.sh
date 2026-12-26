@@ -98,6 +98,8 @@ build_xorg() {
     echo "$sum  $BUILD/$name.tar.xz" | sha256sum -c --quiet
     rm -rf "${BUILD:?}/$name"; tar --no-same-owner -xf "$BUILD/$name.tar.xz" -C "$BUILD"
     (cd "$BUILD/$name" && ./configure -q --prefix="$PREFIX" --libdir="$PREFIX/lib" --disable-shared --enable-static --with-pic && make -s -j "$JOBS" install)
+    # Next to the libraries, because a later run may find only those.
+    mkdir -p "$PREFIX/licenses"; cp "$BUILD/$name/COPYING" "$PREFIX/licenses/$name-COPYING"
   done <<<"$XORG_LIBS"
 }
 
@@ -166,7 +168,7 @@ for name in $SOURCES; do
   for f in "$SRC/$name"/{COPYING*,LICENSE*,Copyright}; do [ -f "$f" ] && cp "$f" "$OUT/licenses/$name-${f##*/}"; done
 done
 if [ $PLATFORM = linux ]; then
-  for f in "$BUILD"/libX*/COPYING; do d=${f%/*}; cp "$f" "$OUT/licenses/${d##*/}-COPYING"; done
+  cp "$PREFIX"/licenses/* "$OUT/licenses/"
   cp /usr/share/doc/libssl-dev/copyright "$OUT/licenses/openssl-copyright"
 fi
 {
