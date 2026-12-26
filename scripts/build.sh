@@ -41,12 +41,14 @@ SOURCES=$(git -C "$ROOT" config -f .gitmodules --get-regexp '\.path$' | sed 's#.
 publish_private() {
   local f
   for f in "$PREFIX"/lib/pkgconfig/*.pc; do
+    [ -e "$f" ] || continue
     awk '
+      # Adds a list of packages without the commas around it: an empty name between commas is an error.
+      function need(list) { gsub(/^[ ,]+|[ ,]+$/, "", list); if (list != "") { req = req sep list; sep = ", " } }
       /^Libs:/ { libs = libs substr($0, 6); next }            /^Libs.private:/ { libs = libs substr($0, 14); next }
-      /^Requires:/ { req = req sep substr($0, 10); sep = ","; next }
-      /^Requires.private:/ { req = req sep substr($0, 18); sep = ","; next }
+      /^Requires:/ { need(substr($0, 10)); next }            /^Requires.private:/ { need(substr($0, 18)); next }
       { print }
-      END { if (req ~ /[^ ,]/) print "Requires:" req; print "Libs:" libs }' "$f" > "$f.new"
+      END { if (req != "") print "Requires: " req; print "Libs:" libs }' "$f" > "$f.new"
     # A C++ library from inside the package, not the one of the computer.
     [ $PLATFORM = linux ] && sed -i '/^Libs:/ s/-lstdc++/-l:libstdc++.a/g' "$f.new"
     mv "$f.new" "$f"
@@ -136,6 +138,8 @@ say "Downloading the sources"
 "$ROOT/scripts/get-sources.sh"
 
 NO_FONTS=(-Drequire-system-font-provider=false -D{fontconfig,directwrite,libunibreak,test,compare,profile,fuzz,checkasm}=disabled)
+# Once more for the packages an earlier run built, in case it did this differently.
+publish_private
 once zlib build_zlib
 once nvcodec build_nvcodec
 if [ $PLATFORM = linux ]; then once xorg build_xorg; once openssl build_openssl; fi
