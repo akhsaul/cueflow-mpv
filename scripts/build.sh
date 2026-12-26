@@ -171,7 +171,8 @@ build_vulkan() {
 }
 
 build_libplacebo() {
-  meson_lib libplacebo -Dauto_features=disabled -D{opengl,vulkan,vk-proc-addr,glslang}=enabled -Dprefer_static=true -D{demos,tests}=false
+  # It looks for glslang only where the compiler does.
+  LIBRARY_PATH=$PREFIX/lib meson_lib libplacebo -Dauto_features=disabled -D{opengl,vulkan,vk-proc-addr,glslang}=enabled -Dprefer_static=true -D{demos,tests}=false
   # A part of it is C++, which its .pc file does not say.
   sed -i '/^Libs:/ s/$/ -lstdc++/' "$PREFIX/lib/pkgconfig/libplacebo.pc"
 }
