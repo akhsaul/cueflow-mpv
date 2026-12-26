@@ -128,6 +128,8 @@ build_ffmpeg() {
       { tail -40 ffbuild/config.log; exit 1; }
     make -s -j "$JOBS"
     make -s install
+    # What is on and off, for the description of a release.
+    mkdir -p "$PREFIX/features"; cp config.h "$PREFIX/features/ffmpeg-config.h"; cp config_components.h "$PREFIX/features/ffmpeg-components.h"
   )
 }
 
@@ -136,13 +138,17 @@ build_mpv() {
   local link=(-Wl,--exclude-libs,ALL)
   [ $PLATFORM = linux ] && link+=(-static-libgcc)
   rm -rf "${BUILD:?}/mpv"
+  # The change is known and listed in BUILD-INFO.txt, so mpv need not call its version dirty.
+  git -C "$SRC/mpv" update-index --no-assume-unchanged meson.build
   git -C "$SRC/mpv" checkout -q -- .
   git -C "$SRC/mpv" apply "$ROOT"/patches/mpv-*.patch
+  git -C "$SRC/mpv" update-index --assume-unchanged meson.build
   # b_lundef: a missing function stops the build instead of the program that loads the library.
   LDFLAGS="$LDFLAGS ${link[*]}" meson setup "$BUILD/mpv" "$SRC/mpv" --prefix "$PREFIX" --libdir lib --buildtype release -Db_lundef=true \
     --default-library shared --wrap-mode nodownload $([ $PLATFORM = windows ] && echo -Dprefer_static=true) "${MPV_FEATURES[@]}"
   meson compile -C "$BUILD/mpv" -j "$JOBS"
   meson install -C "$BUILD/mpv" --quiet
+  cp "$BUILD/mpv/config.h" "$PREFIX/features/mpv-config.h"
 }
 
 say "Downloading the sources"
@@ -182,8 +188,10 @@ fi
   echo "libmpv, ffmpeg and ffprobe for CueFlow ($TARGET), GPL version 3 or later"
   echo; echo "Built from:"; for name in $SOURCES; do echo "  $name $(setting_of $name tag) $(commit_of $name) $(setting_of $name url)"; done
   if [ $PLATFORM = linux ]; then awk 'NF { print "  " $1, "https://xorg.freedesktop.org/releases/individual/lib/" $1 ".tar.xz" }' <<<"$XORG_LIBS"; echo "  openssl $(pkg-config --modversion openssl) of $(. /etc/os-release; echo "$PRETTY_NAME")"; fi
+  echo; echo "Changed with:"; (cd "$ROOT/patches" && ls | sed 's/^/  /')
   echo; echo "Build scripts: commit $(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo unknown)"
 } > "$OUT/BUILD-INFO.txt"
+python3 "$ROOT/scripts/list-features.py" "$PREFIX/features" "$SRC" > "$OUT/features.json"
 (cd "$OUT" && sha256sum libmpv* ffmpeg$EXE ffprobe$EXE > SHA256SUMS)
 [ -z "${GITHUB_ACTIONS:-}" ] || echo "::endgroup::"
 ls -l "$OUT"

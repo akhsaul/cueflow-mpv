@@ -69,10 +69,10 @@ class Player:
     def __init__(self, **options):
         self.h = mpv.mpv_create()
         self.errors = []
-        # The options CueFlow sets, see MpvPlayerEngine.
+        # The options CueFlow sets, see MpvPlayerEngine. Without "osc": this mpv has no on-screen controls to turn off.
         base = {
             "vo": "libmpv", "hwdec": "auto-copy", "ao": "null", "keep-open-pause": "no", "audio-display": "no", "sws-fast": "yes",
-            "sws-scaler": "fast-bilinear", "vd-lavc-fast": "yes", "input-vo-keyboard": "no", "idle": "yes", "osc": "no",
+            "sws-scaler": "fast-bilinear", "vd-lavc-fast": "yes", "input-vo-keyboard": "no", "idle": "yes",
             "input-default-bindings": "no", "sub-visibility": "no", "terminal": "no", "audio-pitch-correction": "yes",
             "audio-stream-silence": "yes", "audio-wait-open": "0.5", "network-timeout": "5", "replaygain": "no", "demuxer-readahead-secs": "10",
         }
@@ -133,7 +133,8 @@ class Player:
 
 
 def playback():
-    player = Player()
+    # Without the graphics card, so that every message is about this build and not about the computer.
+    player = Player(hwdec="no")
     print(player.get("mpv-version"), "/ FFmpeg", player.get("ffmpeg-version"))
     for f in sorted(samples.iterdir()):
         if f.suffix in NOT_MEDIA or f.name.startswith("stream"):
@@ -141,6 +142,16 @@ def playback():
         ended, codecs, frames, errors = player.play(f)
         is_video = f.name[0].isalpha() and not f.name.startswith(("song", "alac"))
         check(f"play {f.name}", ended and not errors and bool(codecs) and (frames > 5 or not is_video), f"{codecs}, {frames} frames {errors or ''}")
+    player.close()
+
+
+def hardware():
+    """Where the graphics card cannot decode a file, mpv must go on without it. Its messages about that are fine."""
+    player = Player()
+    for name in ("h264-aac.mp4", "hevc10-ac3-ass.mkv", "vp9-opus.webm", "av1.mp4"):
+        used = set()
+        ended, _, frames, _ = player.play(samples / name, lambda: used.add(player.get("hwdec-current")))
+        check(f"decode {name} as this computer can", ended and frames > 5, " ".join(sorted(used - {None})))
     player.close()
 
 
@@ -188,7 +199,7 @@ def streams():
 
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(samples)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    player = Player()
+    player = Player(hwdec="no")
     known = player.get("protocol-list") or ""
     check("https is there", "https" in known)
     for name in ("h264-aac.mp4", "stream.m3u8"):
@@ -230,7 +241,7 @@ def programs():
         target.unlink(missing_ok=True)
 
 
-for part in (playback, sound_filters, picture_filters, streams, programs):
+for part in (playback, hardware, sound_filters, picture_filters, streams, programs):
     part()
 print(f"\n{len(failures)} failed" + "".join(f"\n  {f}" for f in failures))
 sys.exit(1 if failures else 0)

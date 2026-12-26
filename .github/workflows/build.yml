@@ -3,9 +3,14 @@ name: build
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      release:
+        description: Publish a release when all tests pass
+        type: choice
+        options: ["no", stable, test]
+        default: "no"
 
 permissions:
   contents: read
@@ -135,26 +140,42 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
 
-  # A tag such as v1 publishes both packages, with the source code the GPL asks for.
+  # Started by hand with "stable" or "test": makes the tag and publishes both packages, with the source code the GPL
+  # asks for. v0.42.0-stable.1 is the version of mpv, the choice, and a number that counts our releases of it.
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'workflow_dispatch' && inputs.release != 'no' && github.ref == 'refs/heads/main'
     needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      KIND: ${{ inputs.release }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
-      - run: scripts/pack-sources.sh "cueflow-mpv-$GITHUB_REF_NAME-sources.tar.xz"
+      - name: Choose the tag
+        run: |
+          start=$(git config -f .gitmodules submodule.sources/mpv.tag)-$KIND.
+          last=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$start" --jq '.[].ref' | sed 's/.*\.//' | sort -n | tail -1)
+          echo "TAG=$start$((${last:-0} + 1))" | tee -a "$GITHUB_ENV"
       - uses: actions/download-artifact@v8
-        with: { name: linux-x64.tar.zst }
+        with: { name: linux-x64.tar.zst, path: "${{ runner.temp }}" }
       - uses: actions/download-artifact@v8
-        with: { name: windows-x64.tar.zst }
+        with: { name: windows-x64.tar.zst, path: "${{ runner.temp }}" }
+      # Outside the repository, so that the source archive has nothing but source code.
       - run: |
-          for f in *-x64.tar.zst; do zstd -dc "$f" | tar -x; done
-          tar -cJf "cueflow-mpv-$GITHUB_REF_NAME-linux-x64.tar.xz" linux-x64
-          zip -qr9 "cueflow-mpv-$GITHUB_REF_NAME-windows-x64.zip" windows-x64
-          sha256sum cueflow-mpv-* > SHA256SUMS
-          gh release create "$GITHUB_REF_NAME" cueflow-mpv-* SHA256SUMS --verify-tag --title "$GITHUB_REF_NAME" --notes-file linux-x64/BUILD-INFO.txt
-        env:
-          GH_TOKEN: ${{ github.token }}
+          mkdir "$RUNNER_TEMP/release"
+          scripts/pack-sources.sh "$RUNNER_TEMP/release/cueflow-mpv-sources.tar.xz"
+          notes=$PWD/scripts/release-notes.py; cd "$RUNNER_TEMP"
+          for target in linux-x64 windows-x64; do
+            zstd -dc $target.tar.zst | tar -x
+            mv $target.tar.zst release/cueflow-mpv-$target.tar.zst
+          done
+          (cd release && sha256sum * > SHA256SUMS)
+          python3 "$notes" "$TAG" linux-x64 windows-x64 release/SHA256SUMS > notes.md
+          mark=--prerelease; [ "$KIND" != stable ] || mark=--latest
+          gh release create "$TAG" release/* -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" $mark --title "$TAG" --notes-file notes.md

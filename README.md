@@ -25,7 +25,14 @@ Perubahan pada kode sumber hanya berupa tambalan kecil di `patches/`, yang dipas
 1. Buat repo kosong di GitHub, lalu unggah isi folder ini ke cabang `main`.
 2. Build berjalan sendiri setiap kali ada perubahan. Bisa juga lewat tab **Actions → build → Run workflow**.
 3. Unduh hasilnya dari bagian **Artifacts**: `linux-x64.tar.zst` dan `windows-x64.tar.zst`. Buka dengan `tar -xf` di Linux, atau 7-Zip atau NanaZip versi baru di Windows.
-4. Untuk menerbitkan rilis beserta arsip kode sumbernya, unggah tag, misalnya `git tag v1 && git push origin v1`.
+4. Untuk menerbitkan rilis, buka **Actions → build → Run workflow** dan pilih `stable` (atau `test` untuk pra-rilis). Setelah semua tes lulus, GitHub Actions membuat tag sendiri, misalnya `v0.42.0-stable.1`: versi mpv, pilihan tadi, lalu nomor urut.
+
+Setiap rilis berisi paket Linux dan Windows, kode sumber, `SHA256SUMS`, dan keterangan versi serta fitur yang aktif dan nonaktif. CueFlow cukup mengunduhnya saat dibangun, jadi berkas binernya tidak perlu masuk ke repo CueFlow:
+
+```sh
+gh release download v0.42.0-stable.1 -R akhsaul/cueflow-mpv -p '*-linux-x64.tar.zst' -p SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
+```
 
 Alurnya: bangun Linux dan Windows → putar contoh video dan lagu di komputer bersih → terbitkan (hanya untuk tag).
 
