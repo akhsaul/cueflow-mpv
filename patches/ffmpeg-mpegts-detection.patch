@@ -1,0 +1,23 @@
+FFmpeg 9.0 takes other files for MPEG-TS when it sees exactly the 2048 bytes that mpv reads first and they repeat
+every 192 bytes, as an even tone in a WAV file does. mpv then refuses the file. FFmpeg's own later version has this.
+
+--- a/libavformat/mpegts.c
++++ b/libavformat/mpegts.c
+@@ -654,7 +654,7 @@
+ 
+     for (i = 0; i < size - 3; i++) {
+         if (buf[i] == SYNC_BYTE) {
+-            int pid = AV_RB16(buf+1) & 0x1FFF;
++            int pid = AV_RB16(buf + i + 1) & 0x1FFF;
+             int asc = buf[i + 3] & 0x30;
+             if (!probe || pid == 0x1FFF || asc) {
+                 int x = i % packet_size;
+@@ -3531,8 +3531,6 @@
+ 
+     if        (check_count > CHECK_COUNT && sumscore > 6) {
+         return AVPROBE_SCORE_MAX   + sumscore - CHECK_COUNT;
+-    } else if (check_count >= CHECK_COUNT && sumscore >= CHECK_COUNT) {
+-        return AVPROBE_SCORE_MAX   + sumscore - CHECK_COUNT;
+     } else if (check_count >= CHECK_COUNT && sumscore > 6) {
+         return AVPROBE_SCORE_MAX/2 + sumscore - CHECK_COUNT;
+     } else if (check_count >= CHECK_COUNT && maxscore > 6) {

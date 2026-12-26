@@ -14,9 +14,9 @@ Semua fitur mpv dan FFmpeg dimatikan lebih dulu, lalu hanya yang dipakai CueFlow
 
 ## Kode sumber
 
-mpv, FFmpeg, dan pustaka lainnya ada di `sources/` sebagai **submodule**: penunjuk ke commit tertentu di repo aslinya, bukan salinan kode. GitHub menampilkannya sebagai tautan.
+mpv, FFmpeg, dan sebagian besar pustakanya ada di `sources/` sebagai **submodule**: penunjuk ke commit tertentu di repo aslinya, bukan salinan kode. GitHub menampilkannya sebagai tautan.
 
-`git clone` biasa hanya mengambil skrip, dan folder di `sources/` tetap kosong. GitHub Actions mengunduh isinya saat membangun. Kalau suatu saat perlu melihat atau mengubah kode sumbernya di komputer sendiri, jalankan `scripts/get-sources.sh`.
+`git clone` biasa hanya mengambil skrip, dan folder di `sources/` tetap kosong. GitHub Actions mengunduh isinya saat membangun. Beberapa pustaka lain diunduh sebagai arsip rilis resmi dengan checksum yang dicatat di `scripts/archives.sh`. Kalau suatu saat perlu melihat atau mengubah kode sumbernya di komputer sendiri, jalankan `scripts/get-sources.sh`.
 
 Perubahan pada kode sumber hanya berupa tambalan kecil di `patches/`, yang dipasang saat membangun. Setiap berkas menjelaskan alasannya.
 
@@ -38,12 +38,7 @@ Alurnya: bangun Linux dan Windows → putar contoh video dan lagu di komputer be
 
 ## Memasang ke CueFlow
 
-| Dari | Ke |
-|---|---|
-| `linux-x64/libmpv.so.2` | `cueflow-engine-mpv/src/jvmMain/resources/native/linux-x64/` |
-| `windows-x64/libmpv-2.dll` | `cueflow-engine-mpv/src/jvmMain/resources/native/windows-x64/` |
-| `linux-x64/ffmpeg`, `ffprobe` | `cueflow-app-desktop/resources/linux/bin/` |
-| `windows-x64/ffmpeg.exe`, `ffprobe.exe` | `cueflow-app-desktop/resources/windows/bin/` |
+CueFlow mengunduh rilis yang tertulis di `gradle/cueflow-mpv.properties` saat dibangun, lalu memeriksa checksum-nya. Untuk naik versi, ganti versi dan kedua checksum di berkas itu.
 
 Untuk mencoba tanpa memasang: `CUEFLOW_MPV_PATH=/path/ke/libmpv.so.2 CueFlow`.
 
@@ -53,11 +48,18 @@ Untuk mencoba tanpa memasang: `CUEFLOW_MPV_PATH=/path/ke/libmpv.so.2 CueFlow`.
 |---|---|
 | Menambah filter, protokol, atau encoder | `features/ffmpeg.sh` |
 | Menambah fitur mpv | `features/mpv.sh` |
+| Menambah pustaka dari arsip rilis | `scripts/archives.sh` dan `scripts/build.sh` |
 | Menaikkan versi | `scripts/set-version.sh ffmpeg n9.1`, lalu commit |
 
 Kalau CueFlow memakai filter baru, tambahkan di sini juga. Tanpa itu CueFlow gagal memakainya walaupun berjalan baik dengan mpv dari distro.
 
-Yang sengaja tidak ada: program `mpv`, Lua/JavaScript, tombol di layar, DVD/Blu-ray, Vulkan, Wayland, tangkapan layar, PipeWire dan JACK langsung (PipeWire tetap bekerja lewat PulseAudio), serta huruf untuk subtitle di libass karena CueFlow menggambar subtitle sendiri.
+Yang sengaja tidak ada: program `mpv`, Lua/JavaScript, tombol di layar, Vulkan, Wayland, VDPAU, menyimpan tangkapan layar, JACK langsung, serta huruf untuk subtitle di libass karena CueFlow menggambar subtitle sendiri.
+
+Beberapa fitur bergantung pada komputer pengguna:
+
+- **PipeWire** dibuka saat dipakai. Tanpa PipeWire, suara lewat PulseAudio atau ALSA.
+- **DVD dan Blu-ray** yang diproteksi butuh `libdvdcss` atau `libaacs` di komputer pengguna. Paket ini tidak menyertakannya.
+- **AMF** (Windows) butuh kartu grafis dan driver AMD. **VA-API di Windows** butuh driver `vaon12` dari Microsoft, yang tidak ada di Windows biasa.
 
 ## Membangun di komputer sendiri (Linux)
 

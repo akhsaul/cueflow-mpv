@@ -33,9 +33,9 @@ jobs:
           path: |
             work/*/prefix
             work/*/done
-          key: linux-${{ hashFiles('.gitmodules', 'features/*', 'scripts/build.sh', 'scripts/xorg-libs.sh', 'scripts/setup-ubuntu.sh') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: linux-${{ hashFiles('.gitmodules', 'features/*', 'scripts/build.sh', 'scripts/archives.sh', 'patches/*', 'extra/*', 'scripts/setup-ubuntu.sh') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            linux-${{ hashFiles('.gitmodules', 'features/*', 'scripts/build.sh', 'scripts/xorg-libs.sh', 'scripts/setup-ubuntu.sh') }}-
+            linux-${{ hashFiles('.gitmodules', 'features/*', 'scripts/build.sh', 'scripts/archives.sh', 'patches/*', 'extra/*', 'scripts/setup-ubuntu.sh') }}-
             linux-
       - run: scripts/build.sh
       - if: always()
@@ -44,7 +44,7 @@ jobs:
           path: |
             work/*/prefix
             work/*/done
-          key: linux-${{ hashFiles('.gitmodules', 'features/*', 'scripts/build.sh', 'scripts/xorg-libs.sh', 'scripts/setup-ubuntu.sh') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: linux-${{ hashFiles('.gitmodules', 'features/*', 'scripts/build.sh', 'scripts/archives.sh', 'patches/*', 'extra/*', 'scripts/setup-ubuntu.sh') }}-${{ github.run_id }}-${{ github.run_attempt }}
       # Less than half the size of the zip GitHub makes, and the programs stay executable.
       - run: tar -C out -c linux-x64 | zstd --ultra -22 -q -o linux-x64.tar.zst
         shell: bash
@@ -68,7 +68,7 @@ jobs:
         with:
           msystem: UCRT64
           update: true
-          install: git make diffutils zstd
+          install: git make diffutils zstd xz
           pacboy: gcc:p cmake:p ninja:p meson:p nasm:p pkgconf:p python:p libiconv:p
       - run: git config --global --add safe.directory '*'
       # What is built stays for the next run, also when a later step fails.
@@ -77,9 +77,9 @@ jobs:
           path: |
             work/*/prefix
             work/*/done
-          key: windows-${{ hashFiles('.gitmodules', 'features/*', 'scripts/build.sh', 'scripts/xorg-libs.sh') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: windows-${{ hashFiles('.gitmodules', 'features/*', 'scripts/build.sh', 'scripts/archives.sh', 'patches/*', 'extra/*') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            windows-${{ hashFiles('.gitmodules', 'features/*', 'scripts/build.sh', 'scripts/xorg-libs.sh') }}-
+            windows-${{ hashFiles('.gitmodules', 'features/*', 'scripts/build.sh', 'scripts/archives.sh', 'patches/*', 'extra/*') }}-
             windows-
       - run: scripts/build.sh
       - if: always()
@@ -88,7 +88,7 @@ jobs:
           path: |
             work/*/prefix
             work/*/done
-          key: windows-${{ hashFiles('.gitmodules', 'features/*', 'scripts/build.sh', 'scripts/xorg-libs.sh') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: windows-${{ hashFiles('.gitmodules', 'features/*', 'scripts/build.sh', 'scripts/archives.sh', 'patches/*', 'extra/*') }}-${{ github.run_id }}-${{ github.run_attempt }}
       # Less than half the size of the zip GitHub makes, and the programs stay executable.
       - run: tar -C out -c windows-x64 | zstd --ultra -22 -q -o windows-x64.tar.zst
       - uses: actions/upload-artifact@v7
@@ -102,8 +102,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg
-      - run: tests/make-samples.sh samples
+      - run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends ffmpeg dvdauthor genisoimage unzip
+      # Makes the Blu-ray of the tests.
+      - run: |
+          curl -fsSL --retry 3 -o ts.zip https://github.com/justdan96/tsMuxer/releases/download/2.7.0/tsMuxer-2.7.0-linux.zip
+          echo "ceaaa181ab70e201685b1e45260d337d1cbdb0aba1408d4fbc47e232a7e4c987  ts.zip" | sha256sum -c
+          unzip -q ts.zip -d tsmuxer && chmod +x tsmuxer/tsMuxeR
+      - run: TSMUXER=$PWD/tsmuxer/tsMuxeR tests/make-samples.sh samples
       - uses: actions/upload-artifact@v7
         with:
           name: samples
@@ -139,6 +144,11 @@ jobs:
       - run: python tests/smoke.py out/${{ matrix.target }} samples
         env:
           PYTHONIOENCODING: utf-8
+      # The computer above had no PipeWire. Now with it, playing to an output that nobody hears.
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -qy --no-install-recommends pipewire pipewire-bin wireplumber dbus
+          dbus-run-session -- bash tests/with-pipewire.sh python tests/smoke.py out/${{ matrix.target }} samples pipewire
 
   # Started by hand with "stable" or "test": makes the tag and publishes both packages, with the source code the GPL
   # asks for. v0.42.0-stable.1 is the version of mpv, the choice, and a number that counts our releases of it.

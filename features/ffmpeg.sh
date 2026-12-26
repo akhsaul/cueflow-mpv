@@ -32,13 +32,13 @@ names encoder $ENCODERS
 names muxer $MUXERS
 
 # Decoding on the graphics card.
-names hwaccel {h264,hevc,vp8,vp9,av1,mpeg2,mpeg4,vc1,wmv3}_nvdec
+names hwaccel {h264,hevc,vp8,vp9,av1,mpeg2,mpeg4,vc1,wmv3}_{nvdec,vaapi}
+FFMPEG_FEATURES+=(--enable-vaapi)
 case $PLATFORM in
   linux)
-    FFMPEG_FEATURES+=(--enable-vaapi --enable-openssl)
-    names hwaccel {h264,hevc,vp8,vp9,av1,mpeg2,mpeg4,vc1,wmv3}_vaapi ;;
+    FFMPEG_FEATURES+=(--enable-openssl) ;;
   windows)
     # Windows brings its own encryption (schannel) for https.
-    FFMPEG_FEATURES+=(--enable-d3d11va --enable-dxva2 --enable-schannel)
+    FFMPEG_FEATURES+=(--enable-d3d11va --enable-dxva2 --enable-amf --enable-schannel)
     names hwaccel {h264,hevc,vp9,av1,mpeg2,vc1,wmv3}_{d3d11va,d3d11va2,dxva2} ;;
 esac

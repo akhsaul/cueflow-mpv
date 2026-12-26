@@ -26,17 +26,27 @@ def folded(title, names):
 
 
 info = (linux / "BUILD-INFO.txt").read_text()
-versions = re.findall(r"^  (\S+) (\S+) [0-9a-f]{40} (https\S+)$", info, re.M)
-versions.sort(key=lambda v: {"mpv": 0, "ffmpeg": 1}.get(v[0], 2))
-others = re.findall(r"^  (libX\w+)-(\S+) https", info, re.M) + re.findall(r"^  (openssl) (\S+)", info, re.M)
+sources = {}
+for system, folder in (("Linux", linux), ("Windows", windows)):
+    for source in re.findall(r"^  (\S+) (\S+) [0-9a-f]{40} (https\S+)$", (folder / "BUILD-INFO.txt").read_text(), re.M):
+        sources.setdefault(source, []).append(system)
+versions = sorted(sources, key=lambda v: {"mpv": 0, "ffmpeg": 1}.get(v[0], 2))
+# Archives of releases, and OpenSSL of the system that built it.
+parts = {}
+for system, folder in (("Linux", linux), ("Windows", windows)):
+    text = (folder / "BUILD-INFO.txt").read_text()
+    for name, version in re.findall(r"^  (\S+?)-(\d[\d.]*) https", text, re.M) + re.findall(r"^  (openssl) (\S+)", text, re.M):
+        parts.setdefault((name, version), []).append(system)
+others = [(name if len(on) == len(builds) else f"{name} ({on[0]})", version) for (name, version), on in parts.items()]
 patches = re.findall(r"^  (\S+\.patch)$", info, re.M)
 
 print(f"libmpv, ffmpeg, dan ffprobe yang dibangun khusus untuk CueFlow. FFmpeg sudah ada di dalam libmpv.\n\n## Versi\n\n| Komponen | Versi |\n|---|---|")
 for name, version, url in versions:
     bold = "**" if name in ("mpv", "ffmpeg") else ""
-    print(f"| {bold}[{name}]({url}){bold} | {bold}{version}{bold} |")
+    only = "" if len(sources[name, version, url]) == len(builds) else f" ({sources[name, version, url][0]})"
+    print(f"| {bold}[{name}]({url}){bold}{only} | {bold}{version}{bold} |")
 for name, version in others:
-    print(f"| {name} (Linux) | {version} |")
+    print(f"| {name} | {version} |")
 if patches:
     print("\nTambalan pada kode sumber: " + ", ".join(f"`{p}`" for p in patches) + ".")
 

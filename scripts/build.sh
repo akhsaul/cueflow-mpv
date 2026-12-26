@@ -9,7 +9,7 @@ case $(uname -s) in
   *) echo "Unsupported system: $(uname -s)" >&2; exit 1 ;;
 esac
 [ "$(uname -m)" = x86_64 ] || { echo "Only x86_64 is supported" >&2; exit 1; }
-. "$ROOT/scripts/xorg-libs.sh"
+. "$ROOT/scripts/archives.sh"
 . "$ROOT/features/ffmpeg.sh"
 . "$ROOT/features/mpv.sh"
 
@@ -35,7 +35,8 @@ say() { [ -n "${GITHUB_ACTIONS:-}" ] && echo "::endgroup::" && echo "::group::$*
 # The commit of a submodule, and the tag it was taken from.
 commit_of() { git -C "$ROOT" ls-files -s "sources/$1" | awk '{ print $2 }'; }
 setting_of() { git -C "$ROOT" config -f .gitmodules "submodule.sources/$1.$2"; }
-SOURCES=$(git -C "$ROOT" config -f .gitmodules --get-regexp '\.path$' | sed 's#.*sources/##')
+# libva comes from the system on Linux, and there is no PipeWire on Windows.
+SOURCES=$(git -C "$ROOT" config -f .gitmodules --get-regexp '\.path$' | sed 's#.*sources/##' | grep -vx "$([ $PLATFORM = linux ] && echo libva || echo pipewire)")
 
 # What a static library needs in turn must be visible to everything that links it.
 publish_private() {
@@ -58,7 +59,7 @@ publish_private() {
 # once NAME COMMAND…: skips what an earlier run finished, unless its version, its function or the lists changed.
 once() {
   local name=$1 key; shift
-  key=$( { commit_of "$name"; declare -f "$1"; echo "$* $CFLAGS $LDFLAGS"; [ "$name" = ffmpeg ] && echo "${FFMPEG_FEATURES[@]}"; [ "$name" = xorg ] && echo "$XORG_LIBS"; [ "$name" = mpv ] && echo "${MPV_FEATURES[@]}" && cat "$ROOT"/patches/mpv-*.patch; echo "${PREVIOUS:-}"; } | sha256sum | cut -c1-16)
+  key=$( { commit_of "$name"; declare -f "$1"; echo "$* $CFLAGS $LDFLAGS"; [ "$name" = ffmpeg ] && echo "${FFMPEG_FEATURES[@]}"; [ "$name" = mpv ] && echo "${MPV_FEATURES[@]}"; grep -E " ${name/#xorg/libX\w+}-[0-9.]+ " <<<"$ARCHIVES" || true; cat "$ROOT/patches/$name"-*.patch "$ROOT/extra/$name"-*.c 2>/dev/null || true; echo "${PREVIOUS:-}"; } | sha256sum | cut -c1-16)
   PREVIOUS=$key
   [ -e "$DONE/$name-$key" ] && return
   say "$name"
@@ -68,14 +69,28 @@ once() {
   touch "$DONE/$name-$key"
 }
 
+# FROM: where the source is, when it is not a submodule.
 meson_lib() {
   local name=$1; shift
   rm -rf "${BUILD:?}/$name"
-  meson setup "$BUILD/$name" "$SRC/$name" --prefix "$PREFIX" --libdir lib --buildtype release \
+  meson setup "$BUILD/$name" "${FROM:-$SRC/$name}" --prefix "$PREFIX" --libdir lib --buildtype release \
     --default-library static --wrap-mode nodownload "$@"
   meson compile -C "$BUILD/$name" -j "$JOBS"
   meson install -C "$BUILD/$name" --quiet
 }
+
+# Unpacks an archive from archives.sh to $BUILD/from-NAME.
+unpack() {
+  local name=$1 file
+  file=$(fetch_archive "$name" "$BUILD")
+  rm -rf "${BUILD:?}/from-$name"; mkdir "$BUILD/from-$name"
+  tar --no-same-owner --force-local --strip-components=1 -xf "$file" -C "$BUILD/from-$name"
+  # Next to the libraries, because a later run may find only those.
+  mkdir -p "$PREFIX/licenses"
+  if [ -f "$BUILD/from-$name/COPYING" ]; then cp "$BUILD/from-$name/COPYING" "$PREFIX/licenses/$name-COPYING"; fi
+}
+
+meson_archive() { unpack "$1"; FROM=$BUILD/from-$1 meson_lib "$@"; }
 
 build_zlib() {
   rm -rf "${BUILD:?}/zlib"
@@ -91,16 +106,39 @@ build_zlib() {
 build_nvcodec() { make -C "$SRC/nvcodec" PREFIX="$PREFIX" install >/dev/null; }
 
 build_xorg() {
-  local name sum
-  while read -r name sum; do
-    [ -n "$name" ] || continue
-    curl -fsSL --retry 3 -o "$BUILD/$name.tar.xz" "https://xorg.freedesktop.org/releases/individual/lib/$name.tar.xz"
-    echo "$sum  $BUILD/$name.tar.xz" | sha256sum -c --quiet
-    rm -rf "${BUILD:?}/$name"; tar --no-same-owner -xf "$BUILD/$name.tar.xz" -C "$BUILD"
-    (cd "$BUILD/$name" && ./configure -q --prefix="$PREFIX" --libdir="$PREFIX/lib" --disable-shared --enable-static --with-pic && make -s -j "$JOBS" install)
-    # Next to the libraries, because a later run may find only those.
-    mkdir -p "$PREFIX/licenses"; cp "$BUILD/$name/COPYING" "$PREFIX/licenses/$name-COPYING"
-  done <<<"$XORG_LIBS"
+  local name
+  for name in $(archive_names linux | grep ^libX); do
+    unpack "$name"
+    (cd "$BUILD/from-$name" && ./configure -q --prefix="$PREFIX" --libdir="$PREFIX/lib" --disable-shared --enable-static --with-pic && make -s -j "$JOBS" install)
+  done
+}
+
+# Only the header files, and our own small part that opens the PipeWire of the user's computer.
+build_pipewire() {
+  local from=$SRC/pipewire include=$PREFIX/include/pipewire-0.3 version major minor micro
+  version=$(setting_of pipewire tag); IFS=. read -r major minor micro <<<"$version"
+  rm -rf "$include" "$PREFIX/include/spa-0.2"; mkdir -p "$include/pipewire" "$PREFIX/include/spa-0.2"
+  cp "$from"/src/pipewire/*.h "$include/pipewire/"; cp -r "$from/spa/include/spa" "$PREFIX/include/spa-0.2/"
+  sed "s/@PIPEWIRE_VERSION_MAJOR@/$major/g; s/@PIPEWIRE_VERSION_MINOR@/$minor/g; s/@PIPEWIRE_VERSION_MICRO@/$micro/g; s/@PIPEWIRE_API_VERSION@/\"0.3\"/g" \
+    "$from/src/pipewire/version.h.in" > "$include/pipewire/version.h"
+  gcc $CFLAGS -Wall -Werror -c "$ROOT/extra/pipewire-on-demand.c" -o "$BUILD/pipewire-on-demand.o"
+  rm -f "$PREFIX/lib/libpipewire-on-demand.a"; ar rcs "$PREFIX/lib/libpipewire-on-demand.a" "$BUILD/pipewire-on-demand.o"
+  printf 'Name: libpipewire\nDescription: PipeWire, opened when it is used\nVersion: %s\nCflags: -I%s -I%s -D_REENTRANT\nLibs: -L%s -lpipewire-on-demand -ldl -lpthread\n' \
+    "$version" "$include" "$PREFIX/include/spa-0.2" "$PREFIX/lib" > "$PREFIX/lib/pkgconfig/libpipewire-0.3.pc"
+}
+
+build_libva() {
+  # It offers only DLLs. The folder where it looks for drivers would be one of the computer that builds it.
+  rm -rf "${BUILD:?}/from-libva"; cp -r "$SRC/libva" "$BUILD/from-libva"
+  sed -i 's/= shared_library(/= library(/' "$BUILD/from-libva/va/meson.build"
+  FROM=$BUILD/from-libva meson_lib libva -Dwith_win32=yes -Ddriverdir=C:/Windows/System32 -Dwith_{x11,glx,wayland}=no
+}
+
+build_AMF-headers() {
+  unpack AMF-headers
+  rm -rf "$PREFIX/include/AMF"; cp -r "$BUILD/from-AMF-headers/AMF" "$PREFIX/include/"
+  # The licence stands only at the top of each file.
+  sed '/^\/\//!q' "$PREFIX/include/AMF/core/Version.h" > "$PREFIX/licenses/AMF-headers-LICENSE"
 }
 
 build_openssl() {
@@ -121,6 +159,8 @@ build_libplacebo() {
 build_ffmpeg() {
   rm -rf "${BUILD:?}/ffmpeg"; mkdir "$BUILD/ffmpeg"
   local more=(); [ $PLATFORM = linux ] && more+=(--enable-pic)
+  git -C "$SRC/ffmpeg" checkout -q -- .
+  git -C "$SRC/ffmpeg" apply "$ROOT"/patches/ffmpeg-*.patch
   (
     cd "$BUILD/ffmpeg"
     "$SRC/ffmpeg/configure" --prefix="$PREFIX" --enable-static --disable-shared --fatal-warnings --pkg-config=pkg-config \
@@ -159,7 +199,11 @@ NO_FONTS=(-Drequire-system-font-provider=false -D{fontconfig,directwrite,libunib
 publish_private
 once zlib build_zlib
 once nvcodec build_nvcodec
-if [ $PLATFORM = linux ]; then once xorg build_xorg; once openssl build_openssl; fi
+if [ $PLATFORM = linux ]; then
+  once xorg build_xorg; once openssl build_openssl; once pipewire build_pipewire
+else
+  once libva build_libva; once AMF-headers build_AMF-headers
+fi
 once dav1d meson_lib dav1d -Denable_tools=false -Denable_tests=false
 once freetype meson_lib freetype -D{brotli,bzip2,harfbuzz,png,tests}=disabled -Dzlib=system
 once fribidi meson_lib fribidi -D{docs,bin,tests}=false
@@ -167,6 +211,11 @@ once harfbuzz meson_lib harfbuzz -Dauto_features=disabled -Dfreetype=enabled
 # CueFlow draws subtitles itself; mpv cannot be built without libass, so it comes without fonts.
 once libass meson_lib libass "${NO_FONTS[@]}"
 once libplacebo build_libplacebo
+# Discs. Copy protection is left to libdvdcss and libaacs, which these two look for on the user's computer.
+once libudfread meson_archive libudfread
+once libbluray meson_archive libbluray -Denable_tools=false -D{bdj_jar,fontconfig,freetype,libxml2}=disabled
+once libdvdread meson_archive libdvdread -Dlibdvdcss=disabled
+once libdvdnav meson_archive libdvdnav
 once ffmpeg build_ffmpeg
 once mpv build_mpv
 
@@ -180,14 +229,15 @@ strip --strip-unneeded "$OUT"/{libmpv*,ffmpeg$EXE,ffprobe$EXE}
 for name in $SOURCES; do
   for f in "$SRC/$name"/{COPYING*,LICENSE*,Copyright}; do [ -f "$f" ] && cp "$f" "$OUT/licenses/$name-${f##*/}"; done
 done
+cp "$PREFIX"/licenses/* "$OUT/licenses/"
 if [ $PLATFORM = linux ]; then
-  cp "$PREFIX"/licenses/* "$OUT/licenses/"
   cp /usr/share/doc/libssl-dev/copyright "$OUT/licenses/openssl-copyright"
 fi
 {
   echo "libmpv, ffmpeg and ffprobe for CueFlow ($TARGET), GPL version 3 or later"
   echo; echo "Built from:"; for name in $SOURCES; do echo "  $name $(setting_of $name tag) $(commit_of $name) $(setting_of $name url)"; done
-  if [ $PLATFORM = linux ]; then awk 'NF { print "  " $1, "https://xorg.freedesktop.org/releases/individual/lib/" $1 ".tar.xz" }' <<<"$XORG_LIBS"; echo "  openssl $(pkg-config --modversion openssl) of $(. /etc/os-release; echo "$PRETTY_NAME")"; fi
+  awk -v s=$PLATFORM 'NF && ($1 == "all" || $1 == s) { print "  " $2, $3 }' <<<"$ARCHIVES"
+  if [ $PLATFORM = linux ]; then echo "  openssl $(pkg-config --modversion openssl) of $(. /etc/os-release; echo "$PRETTY_NAME")"; fi
   echo; echo "Changed with:"; (cd "$ROOT/patches" && ls | sed 's/^/  /')
   echo; echo "Build scripts: commit $(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo unknown)"
 } > "$OUT/BUILD-INFO.txt"

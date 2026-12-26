@@ -29,4 +29,22 @@ f "${video[@]}" -frames:v 1 cover.png
 f "${sound[@]}" -i cover.png -map 0:a -map 1:v -c:a libmp3lame -c:v copy -id3v2_version 3 -disposition:v attached_pic song-cover.mp3
 for x in flac:flac wav:pcm_s24le ogg:libvorbis opus:libopus m4a:aac aac:aac wma:wmav2; do f "${sound[@]}" -c:a "${x#*:}" "song.${x%%:*}"; done
 f "${sound[@]}" -c:a alac alac.m4a
+# Repeats every 192 bytes, which FFmpeg 9.0 took for MPEG-TS.
+f -f lavfi -i "sine=1000:duration=2:sample_rate=48000" -af volume=5.66 -c:a pcm_s16le song-tone.wav
+
+# Discs, where the tools for them are installed.
+if command -v dvdauthor >/dev/null && command -v genisoimage >/dev/null; then
+  export VIDEO_FORMAT=PAL
+  f "${video[@]}" "${sound[@]}" -target pal-dvd dvd.mpg
+  dvdauthor -o dvd-folder -t dvd.mpg 2>/dev/null; dvdauthor -o dvd-folder -T 2>/dev/null
+  genisoimage -quiet -dvd-video -o dvd.iso dvd-folder
+  rm -r dvd.mpg dvd-folder
+fi
+if command -v "${TSMUXER:-tsMuxeR}" >/dev/null; then
+  f "${video[@]}" -s 1280x720 -r 24 -c:v libx264 -pix_fmt yuv420p -g 24 -bsf:v h264_mp4toannexb bd.264
+  f "${sound[@]}" -ar 48000 -ac 2 -c:a ac3 bd.ac3
+  printf 'MUXOPT --no-pcr-on-video-pid --new-audio-pes --blu-ray --vbr\nV_MPEG4/ISO/AVC, "bd.264", fps=24, insertSEI, contSPS\nA_AC3, "bd.ac3"\n' > bd.meta
+  "${TSMUXER:-tsMuxeR}" bd.meta bluray >/dev/null
+  rm bd.264 bd.ac3 bd.meta
+fi
 ls

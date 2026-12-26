@@ -1,13 +1,13 @@
 """Plays every sample with the built libmpv the way CueFlow does, and runs the programs with CueFlow's commands.
 
-    python tests/smoke.py out/linux-x64 samples
+    python tests/smoke.py out/linux-x64 samples [part…]
 """
 import ctypes, functools, http.server, json, locale, pathlib, subprocess, sys, threading, time
 
 out, samples = (pathlib.Path(a).resolve() for a in sys.argv[1:3])
 WINDOWS = sys.platform == "win32"
 EXE = ".exe" if WINDOWS else ""
-NOT_MEDIA = {".srt", ".png", ".m3u8"}
+NOT_MEDIA = {".srt", ".png", ".m3u8", ".iso", ""}
 failures = []
 
 
@@ -155,6 +155,41 @@ def hardware():
     player.close()
 
 
+def discs():
+    """A DVD as an image and a Blu-ray as a folder, both without copy protection."""
+    player = Player(hwdec="no")
+    known = (player.get("protocol-list") or "").split(",")
+    check("DVD and Blu-ray are there", {"dvd", "dvda", "bd"} <= set(known), " ".join(p for p in known if p[:2] in ("dv", "bd")))
+    for address, option, name in (("dvd://", "dvd-device", "dvd.iso"), ("bd://", "bluray-device", "bluray")):
+        if not (samples / name).exists():
+            print(f"skip  {name}: the tools that make it are missing")
+            continue
+        player.set(option, str(samples / name))
+        ended, codecs, frames, errors = player.play(address)
+        check(f"play {name}", ended and frames > 5, f"{codecs}, {frames} frames {errors or ''}")
+        ended, codecs, frames, errors = player.play(samples / name)
+        print(f"note  {name} opened as a file: {codecs or 'nothing'}, {frames} frames {errors or ''}")
+    player.close()
+
+
+def sound_drivers():
+    """A driver this computer cannot use must not keep the sound from playing."""
+    player = Player(ao="wasapi,null" if WINDOWS else "pipewire,null")
+    seen = set()
+    ended, _, _, errors = player.play(samples / "song.flac", lambda: seen.add(player.get("current-ao")))
+    check("sound finds a driver", ended and bool(seen - {None}), " ".join(seen - {None}))
+    player.close()
+
+
+def pipewire():
+    player = Player(ao="pipewire")
+    seen = set()
+    ended, _, _, errors = player.play(samples / "song.flac", lambda: seen.add(player.get("current-ao")))
+    check("play through PipeWire", ended and "pipewire" in seen and not errors, f"{seen - {None}} {errors or ''}")
+    check("PipeWire lists its outputs", "pipewire/" in (player.get("audio-device-list") or ""))
+    player.close()
+
+
 def sound_filters():
     """SoundChain and SilenceFilter."""
     player = Player()
@@ -241,7 +276,8 @@ def programs():
         target.unlink(missing_ok=True)
 
 
-for part in (playback, hardware, sound_filters, picture_filters, streams, programs):
+parts = [playback, hardware, discs, sound_drivers, sound_filters, picture_filters, streams, programs]
+for part in [globals()[name] for name in sys.argv[3:]] or parts:
     part()
 print(f"\n{len(failures)} failed" + "".join(f"\n  {f}" for f in failures))
 sys.exit(1 if failures else 0)

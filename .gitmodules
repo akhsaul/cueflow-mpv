@@ -46,6 +46,18 @@
 	tag = v7.387.0
 	shallow = true
 	ignore = dirty
+[submodule "sources/libva"]
+	path = sources/libva
+	url = https://github.com/intel/libva
+	tag = 2.24.1
+	shallow = true
+	ignore = dirty
+[submodule "sources/pipewire"]
+	path = sources/pipewire
+	url = https://github.com/PipeWire/pipewire
+	tag = 1.4.11
+	shallow = true
+	ignore = dirty
 [submodule "sources/ffmpeg"]
 	path = sources/ffmpeg
 	url = https://github.com/FFmpeg/FFmpeg
