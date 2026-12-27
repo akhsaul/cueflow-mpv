@@ -218,11 +218,11 @@ build_mpv() {
   local link=(-Wl,--exclude-libs,ALL)
   [ $PLATFORM = linux ] && link+=(-static-libgcc)
   rm -rf "${BUILD:?}/mpv"
-  # The change is known and listed in BUILD-INFO.txt, so mpv need not call its version dirty.
-  git -C "$SRC/mpv" update-index --no-assume-unchanged meson.build
+  # The changes are known and listed in BUILD-INFO.txt, so mpv need not call its version dirty.
+  git -C "$SRC/mpv" ls-files -v | sed -n 's/^h //p' | xargs -r git -C "$SRC/mpv" update-index --no-assume-unchanged
   git -C "$SRC/mpv" checkout -q -- .
   git -C "$SRC/mpv" apply "$ROOT"/patches/mpv-*.patch
-  git -C "$SRC/mpv" update-index --assume-unchanged meson.build
+  git -C "$SRC/mpv" diff --name-only | xargs git -C "$SRC/mpv" update-index --assume-unchanged
   # b_lundef: a missing function stops the build instead of the program that loads the library.
   LDFLAGS="$LDFLAGS ${link[*]}" meson setup "$BUILD/mpv" "$SRC/mpv" --prefix "$PREFIX" --libdir lib --buildtype release -Db_lundef=true \
     --default-library shared --wrap-mode nodownload $([ $PLATFORM = windows ] && echo -Dprefer_static=true) "${MPV_FEATURES[@]}"

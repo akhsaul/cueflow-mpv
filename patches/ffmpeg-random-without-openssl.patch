@@ -1,0 +1,25 @@
+Random numbers come from Windows or from /dev/urandom. OpenSSL was asked only when that failed, and for this alone
+libavutil got a second copy of it, larger than the rest of the library. Without it, a failure is reported instead.
+
+--- a/libavutil/random_seed.c
++++ b/libavutil/random_seed.c
+@@ -32,8 +32,6 @@
+ #endif
+ #if CONFIG_GCRYPT
+ #include <gcrypt.h>
+-#elif CONFIG_OPENSSL
+-#include <openssl/rand.h>
+ #endif
+ #include <fcntl.h>
+ #include <math.h>
+@@ -184,10 +182,6 @@
+ #if CONFIG_GCRYPT
+     gcry_randomize(buf, len, GCRY_VERY_STRONG_RANDOM);
+     return 0;
+-#elif CONFIG_OPENSSL
+-    if (RAND_bytes(buf, len) == 1)
+-        return 0;
+-    return AVERROR_EXTERNAL;
+ #else
+     return err;
+ #endif
